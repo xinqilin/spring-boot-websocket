@@ -2,23 +2,51 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <title>WebSocket 練習：報價推送</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
-    #price { font-size: 3rem; font-variant-numeric: tabular-nums; margin: .5rem 0; }
-    #log { height: 320px; overflow-y: auto; border: 1px solid #999; padding: .5rem; white-space: pre-wrap; }
-  </style>
+  <meta name="viewport" content="width=device-width">
+  <title>報價推送（raw WebSocket）</title>
+  <link rel="stylesheet" href="/app.css">
 </head>
-<body>
-  <h1>報價推送</h1>
-  <p><a href="/">回 Echo</a></p>
-  <p>狀態：<strong id="state">CLOSED</strong>，最後的 seq：<strong id="seq">無</strong>，距離上次訊息：<strong id="quiet">--</strong></p>
-  <p id="price">--</p>
-  <p>
-    <button id="connect">連線</button>
-    <button id="disconnect">斷線</button>
-  </p>
-  <pre id="log"></pre>
+<body data-state="CLOSED">
+  <header class="top">
+    <strong>WebSocket 練習</strong>
+    <nav aria-label="頁面">
+      <a href="/">Echo</a>
+      <a href="/quotes.html" aria-current="page">報價（raw）</a>
+    </nav>
+  </header>
+
+  <section class="field">
+    <h1>報價推送：手寫的 WebSocket</h1>
+    <p class="hero" id="price">--</p>
+    <p class="change"><span id="symbol">尚無報價</span> <span id="change"></span></p>
+    <p class="status"><strong id="state">未連線 CLOSED</strong> <span id="detail"></span></p>
+    <div class="chart">
+      <svg id="chart" role="img" aria-label="最近 60 筆報價的走勢，完整數值在下方紀錄"></svg>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+  </section>
+
+  <main class="panel">
+    <section>
+      <div class="buttons">
+        <button class="main" id="connect">連線</button>
+        <button id="disconnect">斷線</button>
+      </div>
+      <div class="meter" id="quiet-meter">
+        <p><span>距離上次訊息</span> <strong id="quiet">--</strong></p>
+        <div><i id="quiet-bar"></i></div>
+        <small>報價和 heartbeat 都算。滿 25 秒沒有任何訊息，就放棄這條連線並重連。</small>
+      </div>
+      <dl>
+        <div><dt>最後的 seq</dt><dd id="seq">--</dd></div>
+        <div><dt>補送</dt><dd id="replayed">0</dd></div>
+        <div><dt>漏收</dt><dd id="missed">0</dd></div>
+      </dl>
+    </section>
+    <ol id="log" aria-label="紀錄"></ol>
+  </main>
+
+  <script src="/view.js"></script>
 
   <script>
     // server 每 10 秒送一次 heartbeat，超過 25 秒沒有任何訊息就當作斷線
@@ -30,42 +58,46 @@
     let socket = null;
     let streamId = null;
     let lastSeq = null;
+    let replaysLeft = 0;
     let lastMessageAt = null;
     let attempt = 0;
     let retryTimer = null;
 
-    function log(line) {
-      $('state').textContent = retryTimer === null ? STATES[socket.readyState] : 'BACKOFF';
-      $('log').textContent += `${new Date().toLocaleTimeString()}  ${line}\n`;
-      $('log').scrollTop = $('log').scrollHeight;
+    function log(line, kind) {
+      view.state(retryTimer === null ? STATES[socket.readyState] : 'BACKOFF');
+      view.log(line, kind);
     }
 
     function onWelcome(welcome) {
       if (welcome.resumed) {
         log(`接續成功，補送 ${welcome.replayed} 筆`);
       } else {
-        if (lastSeq !== null) {
-          log(`無法接續 seq: ${lastSeq}（server 已重啟或離線太久），從最新報價開始`);
+        if (lastSeq === null) {
+          log('收到 welcome，從最新報價開始');
+        } else {
+          log(`無法接續 seq: ${lastSeq}（server 已重啟或離線太久），從最新報價開始`, 'bad');
         }
         lastSeq = null;
       }
       streamId = welcome.streamId;
+      replaysLeft = welcome.replayed;
     }
 
     function onQuote(quote) {
       if (lastSeq !== null && quote.seq !== lastSeq + 1) {
-        log(`順序不連續: 預期 seq: ${lastSeq + 1}, 收到 seq: ${quote.seq}`);
+        log(`順序不連續: 預期 seq: ${lastSeq + 1}, 收到 seq: ${quote.seq}`, 'bad');
       }
       lastSeq = quote.seq;
-      $('seq').textContent = quote.seq;
-      $('price').textContent = `${quote.symbol} ${quote.price.toFixed(2)}`;
-      log(`seq: ${quote.seq}, price: ${quote.price.toFixed(2)}`);
+      const replayed = replaysLeft > 0;
+      replaysLeft -= replayed ? 1 : 0;
+      view.quote(quote, replayed);
+      log(`seq: ${quote.seq}, price: ${quote.price.toFixed(2)}${replayed ? '（補送）' : ''}`, 'quote');
     }
 
     function onHeartbeat() {
       // 連線撐到 heartbeat 才算穩定，避免一連上就被斷線時不停快速重試
       attempt = 0;
-      log('heartbeat');
+      log('heartbeat', 'heartbeat');
     }
 
     const HANDLERS = { welcome: onWelcome, quote: onQuote, heartbeat: onHeartbeat };
@@ -84,7 +116,8 @@
         HANDLERS[message.type](message);
       };
       socket.onclose = (event) => {
-        log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`);
+        log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`,
+          event.code === 1000 ? 'event' : 'bad');
         if (!NO_RETRY.has(event.code)) {
           scheduleReconnect();
         }
@@ -102,18 +135,18 @@
 
     function checkSilence() {
       if (socket.readyState > WebSocket.OPEN) {
-        $('quiet').textContent = '--';
+        view.silence(null, SILENCE_LIMIT_MS);
         return;
       }
       const silence = performance.now() - lastMessageAt;
-      $('quiet').textContent = `${Math.floor(silence / 1000)} 秒`;
+      view.silence(silence, SILENCE_LIMIT_MS);
       if (silence > SILENCE_LIMIT_MS) {
         // 對方沒有回應，close 事件可能很久才會來，所以直接放掉這條連線
         socket.onopen = null;
         socket.onmessage = null;
         socket.onclose = null;
         socket.close();
-        log(`超過 ${SILENCE_LIMIT_MS / 1000} 秒沒有訊息，判定連線已失效`);
+        log(`超過 ${SILENCE_LIMIT_MS / 1000} 秒沒有訊息，判定連線已失效`, 'bad');
         scheduleReconnect();
       }
     }

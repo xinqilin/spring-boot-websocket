@@ -415,14 +415,14 @@ private void sendOrDrop(String sessionId, QuoteSubscriber subscriber, WebSocketM
   <p lang="zh-Hant">瀏覽器會自動回覆 Ping，JavaScript 既不能送也看不到。所以 Pong 只證明瀏覽器還連得到，不代表頁面還在運作，頁面也無法從中得知 server 的狀況。因此 server 另外送出 <code>{"type":"heartbeat"}</code>。不論報價或 heartbeat，收到任何訊息都算對方還活著：</p>
   <p class="tag"><code>static/quotes.html</code> <span lang="en">(excerpt; runs every second)</span><span lang="zh-Hant">（節錄，每秒執行一次）</span></p>
 <pre><code>const silence = performance.now() - lastMessageAt;
-$('quiet').textContent = `${Math.floor(silence / 1000)} 秒`;
+view.silence(silence, SILENCE_LIMIT_MS);
 if (silence &gt; SILENCE_LIMIT_MS) {
   // 對方沒有回應，close 事件可能很久才會來，所以直接放掉這條連線
   socket.onopen = null;
   socket.onmessage = null;
   socket.onclose = null;
   socket.close();
-  log(`超過 ${SILENCE_LIMIT_MS / 1000} 秒沒有訊息，判定連線已失效`);
+  log(`超過 ${SILENCE_LIMIT_MS / 1000} 秒沒有訊息，判定連線已失效`, 'bad');
   scheduleReconnect();
 }</code></pre>
   <p lang="en">Compare elapsed time instead of counting ticks, because browsers slow down timers in background tabs. The same check covers a connection that never finishes its handshake, because a frozen server still accepts TCP connections.</p>
@@ -453,7 +453,8 @@ if (silence &gt; SILENCE_LIMIT_MS) {
   <h3><span lang="en">The browser side</span><span lang="zh-Hant">瀏覽器端</span></h3>
   <p class="tag"><code>static/quotes.html</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
 <pre><code>socket.onclose = (event) =&gt; {
-  log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`);
+  log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`,
+    event.code === 1000 ? 'event' : 'bad');
   if (!NO_RETRY.has(event.code)) {
     scheduleReconnect();
   }

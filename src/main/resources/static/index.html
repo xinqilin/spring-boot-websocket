@@ -2,35 +2,49 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <title>WebSocket 練習：Echo</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
-    #log { height: 320px; overflow-y: auto; border: 1px solid #999; padding: .5rem; white-space: pre-wrap; }
-  </style>
+  <meta name="viewport" content="width=device-width">
+  <title>Echo</title>
+  <link rel="stylesheet" href="/app.css">
 </head>
-<body>
-  <h1>Echo</h1>
-  <p><a href="/quotes.html">到報價推送</a></p>
-  <p>狀態：<strong id="state">CLOSED</strong></p>
-  <p>
-    <button id="connect">連線</button>
-    <button id="disconnect">斷線</button>
-  </p>
-  <form id="form">
-    <input id="text" value="hello" aria-label="訊息">
-    <button>送出</button>
-  </form>
-  <pre id="log"></pre>
+<body data-state="CLOSED">
+  <header class="top">
+    <strong>WebSocket 練習</strong>
+    <nav aria-label="頁面">
+      <a href="/" aria-current="page">Echo</a>
+      <a href="/quotes.html">報價（raw）</a>
+    </nav>
+  </header>
+
+  <section class="field">
+    <h1>Echo：送什麼就收到什麼</h1>
+    <p class="hero words" id="last">echo: …</p>
+    <p class="status"><strong id="state">未連線 CLOSED</strong> <span id="detail">先按「連線」，再送出訊息</span></p>
+  </section>
+
+  <main class="panel">
+    <section>
+      <div class="buttons">
+        <button class="main" id="connect">連線</button>
+        <button id="disconnect">斷線</button>
+      </div>
+      <form id="form">
+        <input id="text" value="hello" aria-label="訊息">
+        <button>送出</button>
+      </form>
+    </section>
+    <ol id="log" aria-label="紀錄"></ol>
+  </main>
+
+  <script src="/view.js"></script>
 
   <script>
     const STATES = ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'];
     const $ = (id) => document.getElementById(id);
     let socket = null;
 
-    function log(line) {
-      $('state').textContent = socket ? STATES[socket.readyState] : 'CLOSED';
-      $('log').textContent += `${new Date().toLocaleTimeString()}  ${line}\n`;
-      $('log').scrollTop = $('log').scrollHeight;
+    function log(line, kind) {
+      view.state(socket ? STATES[socket.readyState] : 'CLOSED');
+      view.log(line, kind);
     }
 
     $('connect').addEventListener('click', () => {
@@ -41,11 +55,15 @@
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
       socket = new WebSocket(`${scheme}://${location.host}/ws/echo`);
       socket.onopen = () => log('open');
-      socket.onmessage = (event) => log(`收到：${event.data}`);
+      socket.onmessage = (event) => {
+        $('last').textContent = event.data;
+        log(`收到：${event.data}`, 'message');
+      };
       // error 事件不帶原因，要看後面的 close 事件
-      socket.onerror = () => log('error');
+      socket.onerror = () => log('error', 'bad');
       socket.onclose = (event) =>
-        log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`);
+        log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`,
+          event.code === 1000 ? 'event' : 'bad');
       log('連線中');
     });
 
@@ -58,11 +76,11 @@
     $('form').addEventListener('submit', (event) => {
       event.preventDefault();
       if (!socket || socket.readyState !== WebSocket.OPEN) {
-        log('尚未連線，無法送出');
+        log('尚未連線，無法送出', 'bad');
         return;
       }
       socket.send($('text').value);
-      log(`送出：${$('text').value}`);
+      log(`送出：${$('text').value}`, 'message');
     });
   </script>
 </body>
