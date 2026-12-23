@@ -13,13 +13,9 @@ The echo endpoint and the quote push exist so far, both in one process. The two 
 
 ## Guide
 
-[docs/websocket-guide.html](docs/websocket-guide.html) explains the protocol, the Spring implementation, and the failure cases, with diagrams. GitHub shows only its source, so open it locally:
+**[Read the guide](https://bill-lin.dev/spring-boot-websocket/?lang=en)**. It explains the protocol, the Spring implementation, and the failure cases, with diagrams. Switch between English and Traditional Chinese at the top right.
 
-```bash
-open docs/websocket-guide.html
-```
-
-Switch between English and Traditional Chinese at the top right.
+The source is [docs/index.html](docs/index.html), published with GitHub Pages. It also opens as a local file.
 
 ## Requirements
 
@@ -55,7 +51,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 
 - [x] 1. Handshake and echo
 - [x] 2. Client to server: push, session registry, slow clients
-- [ ] 3. Heartbeat: ping/pong timeout and an application-level heartbeat
+- [x] 3. Heartbeat: ping/pong timeout and an application-level heartbeat
 - [ ] 4. Browser reconnect: backoff, close codes, filling gaps with `lastSeq`
 - [ ] 5. Server to server: Java client, reconnect state machine, clean shutdown
 - [ ] 6. The same features with STOMP, for comparison
@@ -66,7 +62,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 | Path | Content |
 |---|---|
 | `src/main/java/com/bill/websocket/echo` | Stage 1 handler and its configuration |
-| `src/main/java/com/bill/websocket/quote` | Stage 2 quote push, one queue and one writer thread per client |
+| `src/main/java/com/bill/websocket/quote` | Stages 2 and 3: quote push with one queue and one writer thread per client, and heartbeat |
 | `src/main/resources/static` | Test pages, plain JavaScript |
 | `src/test/java/com/bill/websocket` | Integration tests over real connections |
 | `docs` | The guide |

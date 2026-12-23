@@ -1,11 +1,12 @@
 package com.bill.websocket.quote;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.socket.CloseStatus;
-import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 /**
@@ -15,10 +16,13 @@ import org.springframework.web.socket.WebSocketSession;
 class QuoteSubscriber {
 
   private static final int QUEUE_CAPACITY = 64;
+  private static final CloseStatus NOT_RESPONDING =
+      CloseStatus.SESSION_NOT_RELIABLE.withReason("client not responding");
 
   private final WebSocketSession session;
-  private final BlockingQueue<TextMessage> queue = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
+  private final BlockingQueue<WebSocketMessage<?>> queue = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
   private final Thread writer;
+  private volatile long lastPongNanos = System.nanoTime();
 
   QuoteSubscriber(WebSocketSession session) {
     this.session = session;
@@ -32,8 +36,19 @@ class QuoteSubscriber {
   /**
    * 不會等待，佇列已滿時直接回傳 false。
    */
-  boolean offer(TextMessage message) {
+  boolean offer(WebSocketMessage<?> message) {
     return queue.offer(message);
+  }
+
+  void pongReceived() {
+    lastPongNanos = System.nanoTime();
+  }
+
+  /**
+   * 用 nanoTime 計算經過的時間，不受系統時間調整影響。
+   */
+  boolean isPongOverdue(Duration timeout) {
+    return System.nanoTime() - lastPongNanos > timeout.toNanos();
   }
 
   /**
@@ -60,7 +75,7 @@ class QuoteSubscriber {
 
   private void closeSession() {
     try {
-      session.close(CloseStatus.SESSION_NOT_RELIABLE);
+      session.close(NOT_RESPONDING);
     } catch (IOException e) {
       log.debug("close failed: id: {}, cause: {}", session.getId(), e.toString());
     }

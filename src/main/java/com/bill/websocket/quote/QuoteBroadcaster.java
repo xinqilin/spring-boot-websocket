@@ -1,11 +1,14 @@
 package com.bill.websocket.quote;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.PingMessage;
 import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -13,6 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 @RequiredArgsConstructor
 class QuoteBroadcaster {
+
+  private static final TextMessage HEARTBEAT = new TextMessage("{\"type\":\"heartbeat\"}");
 
   private final JsonMapper jsonMapper;
   private final Map<String, QuoteSubscriber> subscribers = new ConcurrentHashMap<>();
@@ -37,12 +42,38 @@ class QuoteBroadcaster {
    */
   void broadcast(Quote quote) {
     TextMessage message = new TextMessage(jsonMapper.writeValueAsString(quote));
+    subscribers.forEach((sessionId, subscriber) -> sendOrDrop(sessionId, subscriber, message));
+  }
+
+  void pongReceived(String sessionId) {
+    QuoteSubscriber subscriber = subscribers.get(sessionId);
+    if (subscriber != null) {
+      subscriber.pongReceived();
+    }
+  }
+
+  /**
+   * 踢除太久沒回 Pong 的 client，其餘送出 Ping 給瀏覽器核心、heartbeat 給頁面上的 JavaScript。
+   */
+  void heartbeat(Duration pongTimeout) {
     subscribers.forEach((sessionId, subscriber) -> {
-      if (!subscriber.offer(message)) {
-        log.warn("slow client dropped: id: {}, seq: {}", sessionId, quote.seq());
+      if (subscriber.isPongOverdue(pongTimeout)) {
+        log.warn("pong timeout: id: {}", sessionId);
         remove(sessionId);
+      } else {
+        sendOrDrop(sessionId, subscriber, new PingMessage(), HEARTBEAT);
       }
     });
+  }
+
+  private void sendOrDrop(String sessionId, QuoteSubscriber subscriber, WebSocketMessage<?>... messages) {
+    for (WebSocketMessage<?> message : messages) {
+      if (!subscriber.offer(message)) {
+        log.warn("slow client dropped: id: {}", sessionId);
+        remove(sessionId);
+        return;
+      }
+    }
   }
 
   int subscriberCount() {

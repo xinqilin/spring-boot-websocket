@@ -107,8 +107,8 @@ svg .b{font-weight:700}
     <figcaption lang="zh-Hant">目標架構。gateway 對瀏覽器是 server，對 quote-source 是 client，一條資料流就涵蓋兩種情況。</figcaption>
   </figure>
 
-  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 and 2, the echo endpoint and the quote push. Everything marked “sketch” belongs to a later stage. The Java sketches compile against Spring Framework 7.1.1 but have not been run.</p>
-  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1（echo）和階段 2（報價推送）已寫進專案。標示「草稿」的程式碼屬於後面的階段，Java 草稿已對 Spring Framework 7.1.1 編譯通過，但還沒有執行過。</p>
+  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 to 3, the echo endpoint, the quote push and its heartbeat. Everything marked “sketch” belongs to a later stage. The Java sketches compile against Spring Framework 7.1.1 but have not been run.</p>
+  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1（echo）、階段 2（報價推送）和階段 3（heartbeat）已寫進專案。標示「草稿」的程式碼屬於後面的階段，Java 草稿已對 Spring Framework 7.1.1 編譯通過，但還沒有執行過。</p>
 </header>
 
 <div class="page">
@@ -310,12 +310,17 @@ protected void handleTextMessage(WebSocketSession session, TextMessage message) 
   <p class="tag"><code>quote/QuoteBroadcaster.java</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
 <pre><code>void broadcast(Quote quote) {
   TextMessage message = new TextMessage(jsonMapper.writeValueAsString(quote));
-  subscribers.forEach((sessionId, subscriber) -&gt; {
+  subscribers.forEach((sessionId, subscriber) -&gt; sendOrDrop(sessionId, subscriber, message));
+}
+
+private void sendOrDrop(String sessionId, QuoteSubscriber subscriber, WebSocketMessage&lt;?&gt;... messages) {
+  for (WebSocketMessage&lt;?&gt; message : messages) {
     if (!subscriber.offer(message)) {
-      log.warn("slow client dropped: id: {}, seq: {}", sessionId, quote.seq());
+      log.warn("slow client dropped: id: {}", sessionId);
       remove(sessionId);
+      return;
     }
-  });
+  }
 }</code></pre>
   <p class="tag"><code>quote/QuoteSubscriber.java</code> <span lang="en">(excerpt; runs on one virtual thread per client)</span><span lang="zh-Hant">（節錄，每個 client 用一條 virtual thread 執行）</span></p>
 <pre><code>while (true) {
@@ -344,12 +349,12 @@ protected void handleTextMessage(WebSocketSession session, TextMessage message) 
     <li>每則訊息開一個任務很簡單，但同一個 client 的任務可能互相超車。</li>
     <li>丟掉舊報價、只留最新一筆，適合單純顯示價格。這裡每個 <code>seq</code> 都重要，所以選擇斷線，讓 client 重連後再補（階段 4）。</li>
   </ul>
-  <p lang="en"><code>SlowClientTest</code> proves it with a raw socket that never reads: the server drops that client, and the healthy one still receives every quote.</p>
-  <p lang="zh-Hant"><code>SlowClientTest</code> 用一個完全不讀取的 raw socket 驗證：server 會踢除它，而正常的 client 一筆都沒漏。</p>
+  <p lang="en"><code>UnresponsiveClientTest</code> proves it with a raw socket that never reads: the server drops that client, and the healthy one still receives every quote.</p>
+  <p lang="zh-Hant"><code>UnresponsiveClientTest</code> 用一個完全不讀取的 raw socket 驗證：server 會踢除它，而正常的 client 一筆都沒漏。</p>
 </section>
 
 <section id="heartbeat">
-  <h2><span lang="en">Heartbeat finds connections that died silently</span><span lang="zh-Hant">Heartbeat 用來找出無聲斷掉的連線</span></h2>
+  <h2><span lang="en">Stage 3: heartbeat finds connections that died silently</span><span lang="zh-Hant">階段 3：用 heartbeat 找出無聲斷掉的連線</span></h2>
   <p lang="en">When a process is killed, the operating system closes its TCP connection and the peer knows at once. When a process freezes, a cable is pulled or a NAT entry expires, nothing is sent. Both sides still see an open connection. Only a missing answer reveals it.</p>
   <p lang="zh-Hant">Process 被殺掉時，作業系統會關閉 TCP，對方馬上知道。但 process 凍結、網路線被拔掉或 NAT 紀錄過期時，線上什麼都不會出現，兩端看到的連線都還開著，只有「等不到回應」能揭露問題。</p>
   <p lang="en">It also keeps idle connections open through proxies. Nginx, for one, closes a proxied connection after 60 seconds without data from the server by default.</p>
@@ -378,36 +383,46 @@ protected void handleTextMessage(WebSocketSession session, TextMessage message) 
     <figcaption lang="zh-Hant">每 10 秒送一次 Ping，25 秒沒收到 Pong 就放棄。檢查跟著 10 秒的週期執行，所以偵測需要 20 到 30 秒，圖中是 28 秒。</figcaption>
   </figure>
 
-  <h3><span lang="en">Server side: ping and pong frames</span><span lang="zh-Hant">Server 端：Ping / Pong frame</span></h3>
-  <p class="tag"><span lang="en">Sketch</span><span lang="zh-Hant">草稿</span></p>
-<pre><code>private record Peer(QuoteSubscriber subscriber, long lastPongNanos) {}
-
-private final Map&lt;String, Peer&gt; peers = new ConcurrentHashMap&lt;&gt;();
-
-// called every 10 seconds by a TaskScheduler
-void tick() {
-  peers.forEach((id, peer) -&gt; {
-    boolean expired = System.nanoTime() - peer.lastPongNanos() &gt; PONG_TIMEOUT_NANOS;
-    if (expired || !peer.subscriber().offer(new PingMessage())) {
-      peers.remove(id);
-      peer.subscriber().stop();
+  <h3><span lang="en">The server checks the client: ping and pong</span><span lang="zh-Hant">Server 檢查 client：Ping / Pong</span></h3>
+  <p class="tag"><code>quote/QuoteBroadcaster.java</code> <span lang="en">(excerpt; <code>QuoteHeartbeat</code> calls it every 10 seconds)</span><span lang="zh-Hant">（節錄，由 <code>QuoteHeartbeat</code> 每 10 秒呼叫一次）</span></p>
+<pre><code>void heartbeat(Duration pongTimeout) {
+  subscribers.forEach((sessionId, subscriber) -&gt; {
+    if (subscriber.isPongOverdue(pongTimeout)) {
+      log.warn("pong timeout: id: {}", sessionId);
+      remove(sessionId);
+    } else {
+      sendOrDrop(sessionId, subscriber, new PingMessage(), HEARTBEAT);
     }
   });
 }</code></pre>
   <ul lang="en">
     <li>Pings go through the same queue as quotes, so the writer thread stays the only one that sends.</li>
-    <li>Measure with <code>nanoTime()</code>, so a clock change cannot disconnect everyone.</li>
-    <li><code>stop()</code> returns at once, even when the writer is stuck sending to a peer that no longer answers.</li>
+    <li>Each pong stores <code>System.nanoTime()</code> in the subscriber. Unlike the wall clock, it does not jump when the system time is adjusted.</li>
+    <li>The client is closed with <code>4500</code> and the reason “client not responding”. A frozen client reads that only after it wakes up.</li>
+    <li>If the server itself is paused for more than 25 seconds, every pong is overdue when it resumes, and it drops everyone. That is harmless here, because the pages have given up by then too.</li>
   </ul>
   <ul lang="zh-Hant">
     <li>Ping 和報價走同一個 queue，負責送出的仍然只有 writer thread。</li>
-    <li>用 <code>nanoTime()</code> 計時，系統時間被調整時才不會把所有人踢下線。</li>
-    <li>就算 writer 正卡在送給沒回應的對方，<code>stop()</code> 也會立刻返回。</li>
+    <li>每次收到 Pong，就把 <code>System.nanoTime()</code> 記在 subscriber。它不像系統時鐘，調整時間時不會跳動。</li>
+    <li>Client 會以 <code>4500</code> 關閉，reason 是「client not responding」。凍結的 client 要等恢復後才讀得到。</li>
+    <li>如果是 server 自己暫停超過 25 秒，恢復時所有 Pong 都已逾時，會踢除所有人。這裡沒有影響，因為頁面那時也已經放棄連線了。</li>
   </ul>
 
-  <h3><span lang="en">Browser side: an application message</span><span lang="zh-Hant">瀏覽器端：應用層訊息</span></h3>
-  <p lang="en">Browsers answer pings on their own, but give JavaScript no way to send or see them. So the server also sends a small <code>{"type":"heartbeat"}</code> message, and the page checks how long ago the last message of any kind arrived. Compare elapsed time instead of counting ticks, because browsers slow down timers in background tabs.</p>
-  <p lang="zh-Hant">瀏覽器會自動回覆 Ping，但 JavaScript 既不能送也看不到。所以 server 另外送一則 <code>{"type":"heartbeat"}</code>，由頁面檢查距離上次收到任何訊息過了多久。要比較經過的時間，不要數 timer 次數，因為瀏覽器會放慢背景分頁的 timer。</p>
+  <h3><span lang="en">The page checks the server: an application message</span><span lang="zh-Hant">頁面檢查 server：應用層訊息</span></h3>
+  <p lang="en">The browser answers pings by itself and gives JavaScript no way to send or see them. A pong therefore proves that the browser is reachable, not that the page still works, and the page learns nothing from it. So the server also sends <code>{"type":"heartbeat"}</code>. Any message, quote or heartbeat, counts as a sign of life:</p>
+  <p lang="zh-Hant">瀏覽器會自動回覆 Ping，JavaScript 既不能送也看不到。所以 Pong 只證明瀏覽器還連得到，不代表頁面還在運作，頁面也無法從中得知 server 的狀況。因此 server 另外送出 <code>{"type":"heartbeat"}</code>。不論報價或 heartbeat，收到任何訊息都算對方還活著：</p>
+  <p class="tag"><code>static/quotes.html</code> <span lang="en">(excerpt; runs every second)</span><span lang="zh-Hant">（節錄，每秒執行一次）</span></p>
+<pre><code>const silence = performance.now() - lastMessageAt;
+$('quiet').textContent = `${Math.floor(silence / 1000)} 秒`;
+if (silence &gt; SILENCE_LIMIT_MS) {
+  // 對方沒有回應，close 事件可能很久才會來，所以直接放掉這條連線
+  socket.onmessage = null;
+  socket.onclose = null;
+  socket.close();
+  log(`超過 ${SILENCE_LIMIT_MS / 1000} 秒沒有訊息，判定連線已失效`);
+}</code></pre>
+  <p lang="en">Compare elapsed time instead of counting ticks, because browsers slow down timers in background tabs. For now the page only reports the failure; reconnecting by itself is stage 4.</p>
+  <p lang="zh-Hant">要比較經過的時間，不要數 timer 次數，因為瀏覽器會放慢背景分頁的 timer。目前頁面只會回報失效，自動重連是階段 4 的內容。</p>
 </section>
 
 <section id="reconnect">
@@ -571,7 +586,9 @@ setInterval(() =&gt; {
     <tbody>
       <tr><td><span lang="en">Press Disconnect (斷線) on the page</span><span lang="zh-Hant">按頁面上的「斷線」</span></td><td><code>1000</code>, <code>wasClean: true</code></td><td><span lang="en">Both sides exchanged close frames</span><span lang="zh-Hant">雙方互送了 close frame</span></td></tr>
       <tr><td><code>kill -9 &lt;pid&gt;</code></td><td><code>1006</code>, <code>wasClean: false</code></td><td><span lang="en">TCP closed with no close frame</span><span lang="zh-Hant">TCP 關閉，但沒有 close frame</span></td></tr>
-      <tr><td><code>kill -STOP &lt;pid&gt;</code></td><td><span lang="en">Nothing. The page still says OPEN</span><span lang="zh-Hant">沒有任何反應，頁面仍顯示 OPEN</span></td><td><span lang="en">The process is frozen but TCP is alive. Stage 3 exists for this case</span><span lang="zh-Hant">Process 凍結但 TCP 還活著，階段 3 就是為了解決這個</span></td></tr>
+      <tr><td><code>kill -STOP &lt;pid&gt;</code>, <span lang="en">echo page</span><span lang="zh-Hant">echo 頁面</span></td><td><span lang="en">Nothing. The page still says OPEN</span><span lang="zh-Hant">沒有任何反應，頁面仍顯示 OPEN</span></td><td><span lang="en">The process is frozen but TCP is alive, and this page has no heartbeat</span><span lang="zh-Hant">Process 凍結但 TCP 還活著，而這個頁面沒有 heartbeat</span></td></tr>
+      <tr><td><code>kill -STOP &lt;pid&gt;</code>, <span lang="en">quotes page</span><span lang="zh-Hant">報價頁面</span></td><td><span lang="en">After about 25 seconds the page gives up on the connection</span><span lang="zh-Hant">約 25 秒後，頁面判定連線已失效</span></td><td><span lang="en">No quote and no heartbeat arrived</span><span lang="zh-Hant">報價和 heartbeat 都沒有來</span></td></tr>
+      <tr><td><span lang="en">Leave curl connected to <code>/ws/quotes</code></span><span lang="zh-Hant">用 curl 連上 <code>/ws/quotes</code> 後放著</span></td><td><span lang="en">After 25 to 35 seconds the server logs <code>pong timeout</code></span><span lang="zh-Hant">25 到 35 秒後，server 的 log 出現 <code>pong timeout</code></span></td><td><span lang="en">curl reads the frames but never answers a ping</span><span lang="zh-Hant">curl 會讀取 frame，但不會回 Pong</span></td></tr>
     </tbody>
   </table></div>
   <p lang="en">Find the process with <code>lsof -ti tcp:8080 -sTCP:LISTEN</code>, and wake a frozen one with <code>kill -CONT &lt;pid&gt;</code>.</p>
@@ -585,7 +602,7 @@ setInterval(() =&gt; {
     <tbody>
       <tr><td><strong>1. <span lang="en">Handshake</span><span lang="zh-Hant">握手</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Echo endpoint, test page</span><span lang="zh-Hant">Echo endpoint、測試頁</span></td><td><span lang="en">curl shows 101, DevTools shows frames</span><span lang="zh-Hant">curl 看到 101，DevTools 看到 frame</span></td></tr>
       <tr><td><strong>2. client to server</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Quote push, session registry, slow clients</span><span lang="zh-Hant">推送報價、管理 session、處理慢 client</span></td><td><span lang="en">Several tabs receive; a slow one is dropped without affecting the rest</span><span lang="zh-Hant">多個分頁都收到；慢 client 被踢除且不影響其他人</span></td></tr>
-      <tr><td>3. Heartbeat</td><td><span lang="en">Ping and pong timeout, application heartbeat</span><span lang="zh-Hant">Ping / Pong 逾時、應用層 heartbeat</span></td><td><span lang="en"><code>kill -STOP</code> is noticed in time</span><span lang="zh-Hant"><code>kill -STOP</code> 能在時限內被發現</span></td></tr>
+      <tr><td><strong>3. Heartbeat</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Ping and pong timeout, application heartbeat</span><span lang="zh-Hant">Ping / Pong 逾時、應用層 heartbeat</span></td><td><span lang="en"><code>kill -STOP</code> is noticed in time</span><span lang="zh-Hant"><code>kill -STOP</code> 能在時限內被發現</span></td></tr>
       <tr><td>4. <span lang="en">Browser reconnect</span><span lang="zh-Hant">瀏覽器重連</span></td><td><span lang="en">Backoff, close-code policy, <code>lastSeq</code></span><span lang="zh-Hant">Backoff、close code 策略、<code>lastSeq</code></span></td><td><span lang="en">Restart the gateway; the page returns by itself</span><span lang="zh-Hant">重啟 gateway，頁面自動連回</span></td></tr>
       <tr><td>5. server to server</td><td><span lang="en">Second process, Java client, state machine, clean shutdown</span><span lang="zh-Hant">第二個 process、Java client、狀態機、正常關機</span></td><td><span lang="en">Restart or freeze the source; no <code>seq</code> is missing</span><span lang="zh-Hant">重啟或凍結 quote-source，<code>seq</code> 沒有缺漏</span></td></tr>
       <tr><td>6. STOMP</td><td><span lang="en">Stages 2 and 3 again, with the framework</span><span lang="zh-Hant">用框架重做階段 2、3</span></td><td><span lang="en">The same failure tests</span><span lang="zh-Hant">跑同一組故障測試</span></td></tr>

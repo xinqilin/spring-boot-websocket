@@ -13,13 +13,9 @@
 
 ## 說明文件
 
-[docs/websocket-guide.html](docs/websocket-guide.html) 用圖解說明協定原理、Spring 實作和各種故障情境。GitHub 只會顯示原始碼，請在本機開啟：
+**[閱讀說明文件](https://bill-lin.dev/spring-boot-websocket/?lang=zh)**，用圖解說明協定原理、Spring 實作和各種故障情境。右上角可以切換繁體中文和英文。
 
-```bash
-open docs/websocket-guide.html
-```
-
-右上角可以切換繁體中文和英文。
+原始檔是 [docs/index.html](docs/index.html)，透過 GitHub Pages 發布，也可以直接在本機開啟。
 
 ## 環境需求
 
@@ -55,7 +51,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 
 - [x] 1. 握手與 echo
 - [x] 2. Client to server：推送、管理 session、處理慢 client
-- [ ] 3. Heartbeat：Ping / Pong 逾時與應用層 heartbeat
+- [x] 3. Heartbeat：Ping / Pong 逾時與應用層 heartbeat
 - [ ] 4. 瀏覽器重連：backoff、close code、用 `lastSeq` 補資料
 - [ ] 5. Server to server：Java client、重連狀態機、正常關機
 - [ ] 6. 用 STOMP 重做同樣功能，比較差異
@@ -66,7 +62,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 | 路徑 | 內容 |
 |---|---|
 | `src/main/java/com/bill/websocket/echo` | 階段 1 的 handler 與設定 |
-| `src/main/java/com/bill/websocket/quote` | 階段 2 的報價推送，每個 client 一個 queue 和一條 writer thread |
+| `src/main/java/com/bill/websocket/quote` | 階段 2、3：報價推送（每個 client 一個 queue 和一條 writer thread）與 heartbeat |
 | `src/main/resources/static` | 測試頁，原生 JavaScript |
 | `src/test/java/com/bill/websocket` | 透過真實連線執行的整合測試 |
 | `docs` | 說明文件 |

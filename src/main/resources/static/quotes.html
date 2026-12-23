@@ -12,7 +12,7 @@
 <body>
   <h1>報價推送</h1>
   <p><a href="/">回 Echo</a></p>
-  <p>狀態：<strong id="state">CLOSED</strong>，最後的 seq：<strong id="seq">無</strong></p>
+  <p>狀態：<strong id="state">CLOSED</strong>，最後的 seq：<strong id="seq">無</strong>，距離上次訊息：<strong id="quiet">--</strong></p>
   <p id="price">--</p>
   <p>
     <button id="connect">連線</button>
@@ -21,10 +21,13 @@
   <pre id="log"></pre>
 
   <script>
+    // server 每 10 秒送一次 heartbeat，超過 25 秒沒有任何訊息就當作斷線
+    const SILENCE_LIMIT_MS = 25_000;
     const STATES = ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'];
     const $ = (id) => document.getElementById(id);
     let socket = null;
     let lastSeq = null;
+    let lastMessageAt = null;
 
     function log(line) {
       $('state').textContent = STATES[socket.readyState];
@@ -43,22 +46,50 @@
     }
 
     function connect() {
-      if (socket && socket.readyState !== WebSocket.CLOSED) {
+      if (socket && socket.readyState <= WebSocket.OPEN) {
         log('已有連線，先斷線再重連');
         return;
       }
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
       socket = new WebSocket(`${scheme}://${location.host}/ws/quotes`);
-      socket.onopen = () => log('open');
-      socket.onmessage = (event) => onQuote(JSON.parse(event.data));
+      socket.onopen = () => {
+        lastMessageAt = performance.now();
+        log('open');
+      };
+      socket.onmessage = (event) => {
+        lastMessageAt = performance.now();
+        const message = JSON.parse(event.data);
+        if (message.type === 'heartbeat') {
+          log('heartbeat');
+        } else {
+          onQuote(message);
+        }
+      };
       socket.onclose = (event) =>
         log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`);
       log('連線中');
     }
 
+    function checkSilence() {
+      if (socket.readyState !== WebSocket.OPEN) {
+        $('quiet').textContent = '--';
+        return;
+      }
+      const silence = performance.now() - lastMessageAt;
+      $('quiet').textContent = `${Math.floor(silence / 1000)} 秒`;
+      if (silence > SILENCE_LIMIT_MS) {
+        // 對方沒有回應，close 事件可能很久才會來，所以直接放掉這條連線
+        socket.onmessage = null;
+        socket.onclose = null;
+        socket.close();
+        log(`超過 ${SILENCE_LIMIT_MS / 1000} 秒沒有訊息，判定連線已失效`);
+      }
+    }
+
     $('connect').addEventListener('click', connect);
     $('disconnect').addEventListener('click', () => socket.close(1000, 'user closed'));
     connect();
+    setInterval(checkSilence, 1_000);
   </script>
 </body>
 </html>
