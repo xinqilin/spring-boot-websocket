@@ -9,7 +9,7 @@ browser ──ws──> gateway :8080 ──ws──> quote-source :8081
      client to server        server to server
 ```
 
-Stages 1 to 5 are written. Both roles are in this project and are selected by Spring profile.
+Stages 1 to 6 are written. Both roles are in this project and are selected by Spring profile.
 
 ## Guide
 
@@ -40,6 +40,7 @@ Or everything in one process, without the server-to-server connection:
 
 - <http://localhost:8080>: echo test
 - <http://localhost:8080/quotes.html>: quote push, one per second
+- <http://localhost:8080/stomp.html>: the same push with STOMP
 
 To see the raw handshake, which should answer `101`:
 
@@ -63,7 +64,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 - [x] 3. Heartbeat: ping/pong timeout and an application-level heartbeat
 - [x] 4. Browser reconnect: backoff, close codes, filling gaps with `lastSeq`
 - [x] 5. Server to server: Java client, reconnect state machine, clean shutdown
-- [ ] 6. The same features with STOMP, for comparison
+- [x] 6. The same features with STOMP, for comparison
 - [ ] 7. Optional: authentication, several gateways, Nginx with `wss`
 
 ## Layout
@@ -72,6 +73,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 |---|---|
 | `src/main/java/com/bill/websocket/echo` | Stage 1 handler and its configuration |
 | `src/main/java/com/bill/websocket/quote` | Stages 2 to 5: quote push with one queue and one writer thread per client, heartbeat, replay after a reconnect, and the gateway's connection to `quote-source` |
+| `src/main/java/com/bill/websocket/stomp` | Stage 6: the quote push again, with STOMP and the simple broker |
 | `src/main/resources/static` | Test pages, plain JavaScript |
 | `src/test/java/com/bill/websocket` | Integration tests over real connections |
 | `docs` | The guide |

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width">
+  <title>報價推送（STOMP）</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body data-state="CLOSED">
+  <header class="top">
+    <strong>WebSocket 練習</strong>
+    <nav aria-label="頁面">
+      <a href="/">Echo</a>
+      <a href="/quotes.html">報價（raw）</a>
+      <a href="/stomp.html" aria-current="page">報價（STOMP）</a>
+    </nav>
+  </header>
+
+  <section class="field">
+    <h1>報價推送：STOMP</h1>
+    <p class="hero" id="price">--</p>
+    <p class="change"><span id="symbol">尚無報價</span> <span id="change"></span></p>
+    <p class="status"><strong id="state">未連線 CLOSED</strong> <span id="detail"></span></p>
+    <div class="chart">
+      <svg id="chart" role="img" aria-label="最近 60 筆報價的走勢，完整數值在下方紀錄"></svg>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+  </section>
+
+  <main class="panel">
+    <section>
+      <div class="buttons">
+        <button class="main" id="connect">連線</button>
+        <button id="disconnect">斷線</button>
+      </div>
+      <div class="meter" id="quiet-meter">
+        <p><span>距離上次訊息</span> <strong id="quiet">--</strong></p>
+        <div><i id="quiet-bar"></i></div>
+        <small>有報價時 server 不會另外送 heartbeat。滿 20 秒沒有任何資料，StompJS 就會重連。</small>
+      </div>
+      <dl>
+        <div><dt>最後的 seq</dt><dd id="seq">--</dd></div>
+        <div><dt>補送</dt><dd id="replayed">0</dd></div>
+        <div><dt>漏收</dt><dd id="missed">0</dd></div>
+      </dl>
+    </section>
+    <ol id="log" aria-label="紀錄"></ol>
+  </main>
+
+  <script src="/view.js"></script>
+
+  <script src="/webjars/stomp__stompjs/7.5.0/bundles/stomp.umd.min.js"></script>
+  <script>
+    // StompJS 預期每 10 秒至少收到一次資料，容許 2 倍
+    const SILENCE_LIMIT_MS = 20_000;
+    const $ = (id) => document.getElementById(id);
+    let lastSeq = null;
+    let lastMessageAt = null;
+
+    const client = new StompJs.Client({
+      brokerURL: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/stomp`,
+      // 之後每次加倍，但沒有隨機。讓每個頁面的起點不同，server 重啟後才不會同時湧回來
+      reconnectDelay: 500 + Math.random() * 1_000,
+      reconnectTimeMode: StompJs.ReconnectionTimeMode.EXPONENTIAL,
+      maxReconnectDelay: 30_000,
+      // 預設沒有期限，遇到凍結的 server 會一直等
+      connectionTimeout: 5_000,
+      // heartbeat 由 JavaScript 送出，背景分頁的 timer 會被放慢，所以改用 Web Worker
+      heartbeatStrategy: StompJs.TickerStrategy.Worker,
+    });
+
+    client.beforeConnect = () => {
+      view.state('CONNECTING');
+      view.log('連線中');
+    };
+
+    client.onConnect = () => {
+      lastMessageAt = performance.now();
+      view.state('OPEN');
+      view.log('收到 CONNECTED，訂閱 /topic/quotes');
+      client.subscribe('/topic/quotes', (message) => onQuote(JSON.parse(message.body)));
+    };
+
+    client.onHeartbeatReceived = () => {
+      lastMessageAt = performance.now();
+      view.log('heartbeat', 'heartbeat');
+    };
+
+    client.onHeartbeatLost = () => view.log('太久沒有收到資料，判定連線已失效', 'bad');
+
+    client.onStompError = (frame) => view.log(`ERROR: ${frame.headers.message}`, 'bad');
+
+    client.onWebSocketClose = (event) => {
+      lastMessageAt = null;
+      view.state(client.active ? 'BACKOFF' : 'CLOSED');
+      view.log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`,
+          event.code === 1000 ? 'event' : 'bad');
+    };
+
+    function onQuote(quote) {
+      lastMessageAt = performance.now();
+      if (lastSeq !== null && quote.seq > lastSeq + 1) {
+        view.log(`漏收 ${quote.seq - lastSeq - 1} 筆，simple broker 不會補送`, 'bad');
+      } else if (lastSeq !== null && quote.seq <= lastSeq) {
+        view.log('seq 變小，server 已重啟', 'bad');
+      }
+      lastSeq = quote.seq;
+      view.quote(quote);
+      view.log(`seq: ${quote.seq}, price: ${quote.price.toFixed(2)}`, 'quote');
+    }
+
+    $('connect').addEventListener('click', () => {
+      if (client.active) {
+        view.log('已有連線，先斷線再重連');
+        return;
+      }
+      client.activate();
+    });
+
+    $('disconnect').addEventListener('click', () => client.deactivate());
+
+    client.activate();
+    setInterval(() => view.silence(lastMessageAt && performance.now() - lastMessageAt, SILENCE_LIMIT_MS), 1_000);
+  </script>
+</body>
+</html>

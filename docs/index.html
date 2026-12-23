@@ -107,8 +107,8 @@ svg .b{font-weight:700}
     <figcaption lang="zh-Hant">gateway 對瀏覽器是 server，對 quote-source 是 client，一條資料流就涵蓋兩種情況。</figcaption>
   </figure>
 
-  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 to 5: the echo endpoint, and the quote push from <code>quote-source</code> through <code>gateway</code> to the browser, with heartbeat and automatic reconnect on both connections.</p>
-  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1 到 5 已寫進專案：echo，以及從 <code>quote-source</code> 經 <code>gateway</code> 到瀏覽器的報價推送，兩段連線都有 heartbeat 和自動重連。</p>
+  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 to 6: the echo endpoint, a STOMP version for comparison, and the quote push from <code>quote-source</code> through <code>gateway</code> to the browser, with heartbeat and automatic reconnect on both connections.</p>
+  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1 到 6 已寫進專案：echo、用來比較的 STOMP 版本，以及從 <code>quote-source</code> 經 <code>gateway</code> 到瀏覽器的報價推送，兩段連線都有 heartbeat 和自動重連。</p>
 </header>
 
 <div class="page">
@@ -617,21 +617,71 @@ void closeAll() throws InterruptedException {
 </section>
 
 <section id="stomp">
-  <h2><span lang="en">STOMP: what the framework takes over</span><span lang="zh-Hant">STOMP：框架幫你做了什麼</span></h2>
-  <p lang="en">WebSocket moves messages but gives them no meaning. STOMP adds commands and destinations on top, and Spring adds a broker and annotated handlers. It comes in stage 6, once the hand-written version has shown what it hides.</p>
-  <p lang="zh-Hant">WebSocket 只負責搬運訊息，不定義訊息的意義。STOMP 在上面加了指令和 destination，Spring 再加上 broker 和 annotation 寫法。它排在階段 6，等手寫版讓你看清楚它藏了什麼之後再學。</p>
+  <h2><span lang="en">Stage 6: the same push with STOMP</span><span lang="zh-Hant">階段 6：用 STOMP 重做同樣的推送</span></h2>
+  <p lang="en">WebSocket moves messages but gives them no meaning. STOMP adds commands and destinations on top, and Spring adds a broker that tracks who subscribed to what. The <code>stomp</code> package does the quote push again and shares nothing with the hand-written one, so the two can be compared.</p>
+  <p lang="zh-Hant">WebSocket 只負責搬運訊息，不定義訊息的意義。STOMP 在上面加了指令和 destination，Spring 再加上 broker，負責管理誰訂閱了什麼。<code>stomp</code> package 重做一次報價推送，和手寫版沒有共用程式碼，方便比較。</p>
+  <p class="tag"><code>stomp/StompConfig.java</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
+<pre><code>public void registerStompEndpoints(StompEndpointRegistry registry) {
+  registry.addEndpoint("/ws/stomp");
+}
+
+public void configureMessageBroker(MessageBrokerRegistry registry) {
+  registry.setPreservePublishOrder(true);
+  registry.enableSimpleBroker("/topic").setTaskScheduler(scheduler);
+}
+
+public void configureClientInboundChannel(ChannelRegistration registration) {
+  registration.interceptors(new SubscribeOnlyInterceptor());
+}</code></pre>
+  <p lang="en">Publishing is then one line: <code>template.convertAndSend("/topic/quotes", quote)</code>.</p>
+  <p lang="zh-Hant">之後發布報價只要一行：<code>template.convertAndSend("/topic/quotes", quote)</code>。</p>
+
+  <h3><span lang="en">What you gain and what you still owe</span><span lang="zh-Hant">省了什麼，還欠什麼</span></h3>
   <div class="wide"><table>
-    <thead><tr><th></th><th><code>WebSocketHandler</code></th><th>STOMP</th></tr></thead>
+    <thead><tr><th></th><th><span lang="en">Hand-written</span><span lang="zh-Hant">手寫版</span></th><th>STOMP</th></tr></thead>
     <tbody>
-      <tr><td><span lang="en">Message format</span><span lang="zh-Hant">訊息格式</span></td><td><span lang="en">You define it</span><span lang="zh-Hant">自己定義</span></td><td><code>SEND</code>, <code>SUBSCRIBE</code>, <code>MESSAGE</code></td></tr>
-      <tr><td><span lang="en">Broadcast</span><span lang="zh-Hant">廣播</span></td><td><span lang="en">You track sessions</span><span lang="zh-Hant">自己管理 session</span></td><td><span lang="en">The broker tracks subscriptions</span><span lang="zh-Hant">由 broker 管理訂閱</span></td></tr>
-      <tr><td>Heartbeat</td><td><span lang="en">You write it</span><span lang="zh-Hant">自己寫</span></td><td><span lang="en">Built in, but off until you set a <code>TaskScheduler</code></span><span lang="zh-Hant">內建，但要設定 <code>TaskScheduler</code> 才會啟用</span></td></tr>
-      <tr><td><span lang="en">Reconnect (Java client)</span><span lang="zh-Hant">重連（Java client）</span></td><td><span lang="en">You write it</span><span lang="zh-Hant">自己寫</span></td><td><span lang="en">Still you</span><span lang="zh-Hant">還是要自己寫</span></td></tr>
-      <tr><td><span lang="en">Filling gaps</span><span lang="zh-Hant">補資料</span></td><td><span lang="en">You write it</span><span lang="zh-Hant">自己寫</span></td><td><span lang="en">Still you, with the simple broker</span><span lang="zh-Hant">用 simple broker 時還是要自己寫</span></td></tr>
+      <tr><td><span lang="en">Message format</span><span lang="zh-Hant">訊息格式</span></td><td><span lang="en">You define it</span><span lang="zh-Hant">自己定義</span></td><td><code>SUBSCRIBE</code>, <code>MESSAGE</code></td></tr>
+      <tr><td><span lang="en">Server code for the same push</span><span lang="zh-Hant">同樣功能的 server 程式碼</span></td><td><span lang="en">About 390 lines</span><span lang="zh-Hant">約 390 行</span></td><td><span lang="en">About 90 lines</span><span lang="zh-Hant">約 90 行</span></td></tr>
+      <tr><td><span lang="en">Order of messages</span><span lang="zh-Hant">訊息順序</span></td><td><span lang="en">Kept by the queue</span><span lang="zh-Hant">由 queue 保證</span></td><td><span lang="en">Not kept until you call <code>setPreservePublishOrder</code></span><span lang="zh-Hant">要呼叫 <code>setPreservePublishOrder</code> 才保證</span></td></tr>
+      <tr><td>Heartbeat</td><td><span lang="en">Ping frames, answered by the browser itself</span><span lang="zh-Hant">Ping frame，由瀏覽器自己回覆</span></td><td><span lang="en">Off until you set a <code>TaskScheduler</code>. Sent by JavaScript</span><span lang="zh-Hant">設定 <code>TaskScheduler</code> 才會啟用，由 JavaScript 送出</span></td></tr>
+      <tr><td><span lang="en">Silent client</span><span lang="zh-Hant">沒有回應的 client</span></td><td><span lang="en">Closed with <code>4500</code> after 25 seconds</span><span lang="zh-Hant">25 秒後以 <code>4500</code> 關閉</span></td><td><span lang="en"><code>ERROR</code> frame, then <code>1002</code>, after 30 seconds</span><span lang="zh-Hant">30 秒後送出 <code>ERROR</code> frame，再以 <code>1002</code> 關閉</span></td></tr>
+      <tr><td><span lang="en">Slow client</span><span lang="zh-Hant">慢 client</span></td><td><span lang="en">One queue and one thread each</span><span lang="zh-Hant">每個 client 一個 queue 和一條 thread</span></td><td><span lang="en">Dropped at 10 seconds or 512 KB, but all clients share one thread pool</span><span lang="zh-Hant">10 秒或 512 KB 後踢除，但所有 client 共用一個 thread pool</span></td></tr>
+      <tr><td><span lang="en">Reconnect in the browser</span><span lang="zh-Hant">瀏覽器重連</span></td><td><span lang="en">You write it</span><span lang="zh-Hant">自己寫</span></td><td><span lang="en">StompJS does it, without randomness</span><span lang="zh-Hant">StompJS 內建，但沒有隨機延遲</span></td></tr>
+      <tr><td><span lang="en">Filling gaps</span><span lang="zh-Hant">補資料</span></td><td><span lang="en">Replayed from <code>lastSeq</code></span><span lang="zh-Hant">從 <code>lastSeq</code> 補送</span></td><td><span lang="en">Lost. The simple broker keeps nothing</span><span lang="zh-Hant">直接漏掉，simple broker 不保留訊息</span></td></tr>
+      <tr><td><span lang="en">Who may publish</span><span lang="zh-Hant">誰能發布</span></td><td><span lang="en">Only the server</span><span lang="zh-Hant">只有 server</span></td><td><span lang="en">Any client, until you block it</span><span lang="zh-Hant">任何 client，要自己擋掉</span></td></tr>
+      <tr><td><span lang="en">Server shutdown</span><span lang="zh-Hant">Server 關機</span></td><td><span lang="en"><code>1006</code> without extra code</span><span lang="zh-Hant">不處理的話是 <code>1006</code></span></td><td><span lang="en"><code>1006</code> without extra code</span><span lang="zh-Hant">不處理的話是 <code>1006</code></span></td></tr>
     </tbody>
   </table></div>
-  <p lang="en">With a scheduler set, the simple broker defaults to a heartbeat every 10 seconds each way. Client and server each state what they can do and the slower value wins. The server treats a client as gone after three times that interval.</p>
-  <p lang="zh-Hant">設定 scheduler 後，simple broker 預設雙向每 10 秒一次 heartbeat。Client 和 server 各自宣告間隔，取較慢的值。Server 會在超過該間隔 3 倍沒收到時，判定 client 已離線。</p>
+
+  <h3><span lang="en">Four defaults that surprised us</span><span lang="zh-Hant">四個容易踩到的預設行為</span></h3>
+  <ul lang="en">
+    <li><strong>Any client can publish.</strong> The simple broker relays whatever a client sends to <code>/topic/quotes</code> to every subscriber, so anyone could broadcast a fake price. <code>SubscribeOnlyInterceptor</code> drops those messages.</li>
+    <li><strong>Enough slow clients stop everyone.</strong> Sends share a pool of two threads per CPU core. We connected 30 clients that stopped reading to a server with a pool of 20. A healthy client then waited more than 34 seconds for a quote, and the test ended before it recovered. With one slow client the wait was 9 ms. The hand-written version stayed at 83 ms with the same 30 clients, because each has its own virtual thread.</li>
+    <li><strong>A background tab can be dropped.</strong> STOMP heartbeats are sent by JavaScript, and browsers slow down timers in hidden tabs. The page uses StompJS's Web Worker timer to avoid that. The hand-written version relies on pongs, which do not depend on JavaScript.</li>
+    <li><strong>StompJS never gives up on a handshake.</strong> <code>connectionTimeout</code> is off by default, so a frozen server leaves the page waiting. The page sets it to 5 seconds.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><strong>任何 client 都能發布。</strong>Client 送往 <code>/topic/quotes</code> 的內容，simple broker 會轉給所有訂閱者，等於誰都能廣播假報價。<code>SubscribeOnlyInterceptor</code> 會丟棄這類訊息。</li>
+    <li><strong>慢 client 夠多，就會拖住所有人。</strong>送出訊息共用一個 thread pool，大小是 CPU 核心數的兩倍。我們用 30 個停止讀取的 client 連上 pool 為 20 的 server，正常的 client 等一筆報價超過 34 秒，到測試結束都沒有恢復。只有 1 個慢 client 時是 9 毫秒。手寫版面對同樣 30 個 client 是 83 毫秒，因為每個 client 都有自己的 virtual thread。</li>
+    <li><strong>背景分頁可能被踢除。</strong>STOMP 的 heartbeat 由 JavaScript 送出，而瀏覽器會放慢隱藏分頁的 timer。頁面改用 StompJS 的 Web Worker timer 避開這個問題。手寫版靠的是 Pong，和 JavaScript 無關。</li>
+    <li><strong>StompJS 不會放棄握手。</strong><code>connectionTimeout</code> 預設關閉，遇到凍結的 server，頁面會一直等。這裡設為 5 秒。</li>
+  </ul>
+  <p class="tag"><code>static/stomp.html</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
+<pre><code>const client = new StompJs.Client({
+  brokerURL: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/stomp`,
+  // 之後每次加倍，但沒有隨機。讓每個頁面的起點不同，server 重啟後才不會同時湧回來
+  reconnectDelay: 500 + Math.random() * 1_000,
+  reconnectTimeMode: StompJs.ReconnectionTimeMode.EXPONENTIAL,
+  maxReconnectDelay: 30_000,
+  // 預設沒有期限，遇到凍結的 server 會一直等
+  connectionTimeout: 5_000,
+  // heartbeat 由 JavaScript 送出，背景分頁的 timer 會被放慢，所以改用 Web Worker
+  heartbeatStrategy: StompJs.TickerStrategy.Worker,
+});</code></pre>
+
+  <h3><span lang="en">Which one to choose</span><span lang="zh-Hant">該選哪一個</span></h3>
+  <p lang="en">Choose STOMP when there are many destinations, messages in both directions, or an external broker such as RabbitMQ to share between servers. Stay with a plain handler for one stream where no message may be lost and slow clients are expected, as with quotes. Between two servers STOMP adds little, because the reconnect loop is still yours to write.</p>
+  <p lang="zh-Hant">有很多 destination、需要雙向訊息，或要用 RabbitMQ 這類外部 broker 讓多台 server 共用時，選 STOMP。如果只有一條資料流、不能漏訊息，而且預期會有慢 client（例如報價），用手寫的 handler 比較合適。Server 之間用 STOMP 幫助不大，因為重連的迴圈還是要自己寫。</p>
 </section>
 
 <section id="run">
@@ -644,8 +694,8 @@ void closeAll() throws InterruptedException {
   <p lang="zh-Hant">沒有指定 profile 時，一個 process 包辦所有工作。要分成兩個角色，請開兩個 terminal：</p>
 <pre><code>./gradlew bootRun --args='--spring.profiles.active=quote-source'   # :8081
 ./gradlew bootRun --args='--spring.profiles.active=gateway'        # :8080</code></pre>
-  <p lang="en">The start page is the echo test. <code>/quotes.html</code> shows the quote push. Open it in two tabs to see the same <code>seq</code> in both, then disconnect one for a few seconds and connect again: the page gets the quotes it missed.</p>
-  <p lang="zh-Hant">首頁是 echo 測試，<code>/quotes.html</code> 是報價推送。開兩個分頁會看到相同的 <code>seq</code>。把其中一個斷線幾秒再連上，頁面會補回漏掉的報價。</p>
+  <p lang="en">The start page is the echo test. <code>/quotes.html</code> shows the quote push and <code>/stomp.html</code> the STOMP version. The colour is the connection: blue is open, red is waiting to reconnect. Open the quote page in two tabs to see the same <code>seq</code> in both, then disconnect one for a few seconds and connect again: the page gets the quotes it missed.</p>
+  <p lang="zh-Hant">首頁是 echo 測試，<code>/quotes.html</code> 是報價推送，<code>/stomp.html</code> 是 STOMP 版本。顏色代表連線狀態：藍色是已連線，紅色是等待重連。用兩個分頁開報價頁面會看到相同的 <code>seq</code>。把其中一個斷線幾秒再連上，頁面會補回漏掉的報價。</p>
 
   <h3><span lang="en">See the raw handshake</span><span lang="zh-Hant">看原始的握手</span></h3>
 <pre><code>curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
@@ -667,6 +717,7 @@ void closeAll() throws InterruptedException {
       <tr><td><span lang="en">Stop <code>bootRun</code>, wait, start it again (quotes page)</span><span lang="zh-Hant">停掉 <code>bootRun</code>，等一下再啟動（報價頁面）</span></td><td><span lang="en">The waits get longer, then the page returns by itself and reports that it cannot resume</span><span lang="zh-Hant">等待時間逐次拉長，之後自動連回，並顯示無法接續</span></td><td><span lang="en">The new process has a new <code>streamId</code> and no history</span><span lang="zh-Hant">新 process 的 <code>streamId</code> 不同，也沒有歷史報價</span></td></tr>
       <tr><td><span lang="en">Two processes: <code>kill -STOP</code> the source for 40 seconds, then <code>kill -CONT</code></span><span lang="zh-Hant">兩個 process：用 <code>kill -STOP</code> 凍結 source 40 秒，再 <code>kill -CONT</code></span></td><td><span lang="en">Prices stop but the page stays OPEN. Then the missing quotes arrive with no gap in <code>seq</code></span><span lang="zh-Hant">價格停住，但頁面仍是 OPEN。恢復後補上報價，<code>seq</code> 沒有缺漏</span></td><td><span lang="en">The gateway noticed the silence, reconnected and resumed</span><span lang="zh-Hant">gateway 發現沒有訊息，重連後接續</span></td></tr>
       <tr><td><span lang="en">Two processes: <code>kill</code> the source, then start it again</span><span lang="zh-Hant">兩個 process：<code>kill</code> source 後再啟動</span></td><td><span lang="en">The gateway logs <code>upstream closed: code: 1001</code>. Later the page reports that it cannot resume</span><span lang="zh-Hant">gateway 的 log 出現 <code>upstream closed: code: 1001</code>，之後頁面顯示無法接續</span></td><td><span lang="en">A normal shutdown, then a new <code>streamId</code></span><span lang="zh-Hant">正常關機，重啟後 <code>streamId</code> 不同</span></td></tr>
+      <tr><td><span lang="en">STOMP page: disconnect for 5 seconds, then connect</span><span lang="zh-Hant">STOMP 頁面：斷線 5 秒後再連線</span></td><td><span lang="en">The chart breaks and about 5 quotes are missing</span><span lang="zh-Hant">走勢圖中斷，漏收約 5 筆</span></td><td><span lang="en">The simple broker has no history to replay</span><span lang="zh-Hant">Simple broker 沒有歷史可以補送</span></td></tr>
       <tr><td><span lang="en">Leave curl connected to <code>/ws/quotes</code></span><span lang="zh-Hant">用 curl 連上 <code>/ws/quotes</code> 後放著</span></td><td><span lang="en">After 25 to 35 seconds the server logs <code>pong timeout</code></span><span lang="zh-Hant">25 到 35 秒後，server 的 log 出現 <code>pong timeout</code></span></td><td><span lang="en">curl reads the frames but never answers a ping</span><span lang="zh-Hant">curl 會讀取 frame，但不會回 Pong</span></td></tr>
     </tbody>
   </table></div>
@@ -684,7 +735,7 @@ void closeAll() throws InterruptedException {
       <tr><td><strong>3. Heartbeat</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Ping and pong timeout, application heartbeat</span><span lang="zh-Hant">Ping / Pong 逾時、應用層 heartbeat</span></td><td><span lang="en"><code>kill -STOP</code> is noticed in time</span><span lang="zh-Hant"><code>kill -STOP</code> 能在時限內被發現</span></td></tr>
       <tr><td><strong>4. <span lang="en">Browser reconnect</span><span lang="zh-Hant">瀏覽器重連</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Backoff, close-code policy, <code>lastSeq</code></span><span lang="zh-Hant">Backoff、close code 策略、<code>lastSeq</code></span></td><td><span lang="en">Restart the gateway; the page returns by itself</span><span lang="zh-Hant">重啟 gateway，頁面自動連回</span></td></tr>
       <tr><td><strong>5. server to server</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Second process, Java client, state machine, clean shutdown</span><span lang="zh-Hant">第二個 process、Java client、狀態機、正常關機</span></td><td><span lang="en">Freeze the source; no <code>seq</code> is missing. Restart it; browsers stay connected</span><span lang="zh-Hant">凍結 quote-source，<code>seq</code> 沒有缺漏；重啟它，瀏覽器不會斷線</span></td></tr>
-      <tr><td>6. STOMP</td><td><span lang="en">Stages 2 and 3 again, with the framework</span><span lang="zh-Hant">用框架重做階段 2、3</span></td><td><span lang="en">The same failure tests</span><span lang="zh-Hant">跑同一組故障測試</span></td></tr>
+      <tr><td><strong>6. STOMP</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Stages 2 and 3 again, with the framework</span><span lang="zh-Hant">用框架重做階段 2、3</span></td><td><span lang="en">The same failure tests</span><span lang="zh-Hant">跑同一組故障測試</span></td></tr>
       <tr><td>7. <span lang="en">Optional</span><span lang="zh-Hant">選修</span></td><td><span lang="en">Authentication, several gateways with Redis Pub/Sub, Nginx with <code>wss</code></span><span lang="zh-Hant">認證、多台 gateway 搭配 Redis Pub/Sub、Nginx 與 <code>wss</code></span></td><td><span lang="en">Decided per topic</span><span lang="zh-Hant">依主題另訂</span></td></tr>
     </tbody>
   </table></div>
