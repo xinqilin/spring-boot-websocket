@@ -1,6 +1,7 @@
 /** 各頁面共用的畫面。這裡只負責顯示，連線邏輯都在頁面自己的 script。 */
 const view = (() => {
-  const STATE_NAMES = { CONNECTING: '連線中', OPEN: '已連線', BACKOFF: '等待重連', CLOSING: '關閉中', CLOSED: '未連線' };
+  const STATE_NAMES = { CONNECTING: '連線中', OPEN: '已連線', BACKOFF: '等待重連', CLOSING: '關閉中', CLOSED: '未連線',
+    LOGIN: '需要登入' };
   const CHART_QUOTES = 60;
   const LOG_LIMIT = 500;
   const $ = (id) => document.getElementById(id);

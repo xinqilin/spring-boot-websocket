@@ -3,7 +3,9 @@ package com.bill.websocket.quote;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bill.websocket.SpringBootWebsocketApplication;
+import com.bill.websocket.TestUser;
 import java.io.IOException;
+import java.net.URI;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -70,11 +72,12 @@ class GatewayTest {
     return context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
   }
 
-  /** 略過其他類型，heartbeat 可能出現在任何位置。 */
+  /** 略過其他類型，heartbeat 可能出現在任何位置。15 秒是總時限，否則不斷進來的 heartbeat 會讓它永遠等下去。 */
   private <M extends StreamMessage> M next(Class<M> type) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
     StreamMessage message;
     do {
-      message = browser.poll(15, TimeUnit.SECONDS);
+      message = browser.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
       assertThat(message).as("waiting for: %s", type.getSimpleName()).isNotNull();
     } while (!type.isInstance(message));
     return type.cast(message);
@@ -92,8 +95,8 @@ class GatewayTest {
         browserClosed.complete(status);
       }
     };
-    return new StandardWebSocketClient().execute(clientHandler, "ws://localhost:{port}/ws/quotes", port)
-        .get(5, TimeUnit.SECONDS);
+    return new StandardWebSocketClient().execute(clientHandler, TestUser.headers(),
+        URI.create("ws://localhost:" + port + "/ws/quotes")).get(5, TimeUnit.SECONDS);
   }
 
 }

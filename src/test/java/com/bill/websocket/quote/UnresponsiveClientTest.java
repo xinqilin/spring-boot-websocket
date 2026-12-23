@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
 
+import com.bill.websocket.TestUser;
 import jakarta.websocket.ContainerProvider;
 import jakarta.websocket.WebSocketContainer;
 import java.io.BufferedInputStream;
@@ -14,6 +15,7 @@ import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketException;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -126,8 +129,8 @@ class UnresponsiveClientTest {
         received.add(message.getPayload());
       }
     };
-    return new StandardWebSocketClient(container).execute(clientHandler, "ws://localhost:{port}/ws/quotes", port)
-        .get(5, TimeUnit.SECONDS);
+    return new StandardWebSocketClient(container).execute(clientHandler, TestUser.headers(),
+        URI.create("ws://localhost:" + port + "/ws/quotes")).get(5, TimeUnit.SECONDS);
   }
 
   /** 完成握手後不讀取，也不回 Pong，模擬卡住的 client。 */
@@ -138,12 +141,13 @@ class UnresponsiveClientTest {
     String handshake = """
         GET /ws/quotes HTTP/1.1\r
         Host: localhost:%d\r
+        Authorization: %s\r
         Connection: Upgrade\r
         Upgrade: websocket\r
         Sec-WebSocket-Version: 13\r
         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r
         \r
-        """.formatted(port);
+        """.formatted(port, TestUser.headers().getFirst(HttpHeaders.AUTHORIZATION));
     socket.getOutputStream().write(handshake.getBytes(StandardCharsets.US_ASCII));
     return socket;
   }

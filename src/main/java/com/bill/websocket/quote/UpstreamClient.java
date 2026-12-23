@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.WebSocketClient;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
@@ -29,6 +30,7 @@ class UpstreamClient implements SmartLifecycle {
   private final QuoteBroadcaster broadcaster;
   private final JsonMapper jsonMapper;
   private final URI sourceUrl;
+  private final WebSocketHttpHeaders headers;
   private final Duration silenceLimit;
   private final WebSocketClient client = new StandardWebSocketClient();
   private volatile Thread worker;
@@ -77,7 +79,7 @@ class UpstreamClient implements SmartLifecycle {
    */
   private boolean connectUntilLost() throws InterruptedException {
     UpstreamConnection connection = new UpstreamConnection(broadcaster, jsonMapper);
-    CompletableFuture<WebSocketSession> connecting = client.execute(connection, null, resumeUrl());
+    CompletableFuture<WebSocketSession> connecting = client.execute(connection, headers, resumeUrl());
     try {
       WebSocketSession session = connecting.get();
       if (!connection.awaitClosed(silenceLimit)) {

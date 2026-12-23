@@ -107,8 +107,8 @@ svg .b{font-weight:700}
     <figcaption lang="zh-Hant">gateway 對瀏覽器是 server，對 quote-source 是 client，一條資料流就涵蓋兩種情況。</figcaption>
   </figure>
 
-  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 to 6: the echo endpoint, a STOMP version for comparison, and the quote push from <code>quote-source</code> through <code>gateway</code> to the browser, with heartbeat and automatic reconnect on both connections.</p>
-  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1 到 6 已寫進專案：echo、用來比較的 STOMP 版本，以及從 <code>quote-source</code> 經 <code>gateway</code> 到瀏覽器的報價推送，兩段連線都有 heartbeat 和自動重連。</p>
+  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 to 6 and login: the echo endpoint, a STOMP version for comparison, and the quote push from <code>quote-source</code> through <code>gateway</code> to the browser, with heartbeat and automatic reconnect on both connections.</p>
+  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1 到 6 和登入驗證已寫進專案：echo、用來比較的 STOMP 版本，以及從 <code>quote-source</code> 經 <code>gateway</code> 到瀏覽器的報價推送，兩段連線都有 heartbeat 和自動重連。</p>
 </header>
 
 <div class="page">
@@ -123,6 +123,7 @@ svg .b{font-weight:700}
   <a href="#reconnect"><span lang="en">Reconnect</span><span lang="zh-Hant">重連</span></a>
   <a href="#server"><span lang="en">Server to server</span><span lang="zh-Hant">Server to server</span></a>
   <a href="#stomp">STOMP</a>
+  <a href="#login"><span lang="en">Login</span><span lang="zh-Hant">登入驗證</span></a>
   <a href="#run"><span lang="en">Run it, break it</span><span lang="zh-Hant">執行與故障實驗</span></a>
   <a href="#roadmap"><span lang="en">Roadmap</span><span lang="zh-Hant">階段規劃</span></a>
   <a href="#sources"><span lang="en">Sources</span><span lang="zh-Hant">資料來源</span></a>
@@ -458,6 +459,9 @@ if (silence &gt; SILENCE_LIMIT_MS) {
   if (!NO_RETRY.has(event.code)) {
     scheduleReconnect();
   }
+  if (event.code !== 1000) {
+    stopIfLoggedOut();
+  }
 };
 
 function scheduleReconnect() {
@@ -548,7 +552,7 @@ function scheduleReconnect() {
 
 private boolean connectUntilLost() throws InterruptedException {
   UpstreamConnection connection = new UpstreamConnection(broadcaster, jsonMapper);
-  CompletableFuture&lt;WebSocketSession&gt; connecting = client.execute(connection, null, resumeUrl());
+  CompletableFuture&lt;WebSocketSession&gt; connecting = client.execute(connection, headers, resumeUrl());
   try {
     WebSocketSession session = connecting.get();
     if (!connection.awaitClosed(silenceLimit)) {
@@ -684,6 +688,71 @@ public void configureClientInboundChannel(ChannelRegistration registration) {
   <p lang="zh-Hant">有很多 destination、需要雙向訊息，或要用 RabbitMQ 這類外部 broker 讓多台 server 共用時，選 STOMP。如果只有一條資料流、不能漏訊息，而且預期會有慢 client（例如報價），用手寫的 handler 比較合適。Server 之間用 STOMP 幫助不大，因為重連的迴圈還是要自己寫。</p>
 </section>
 
+<section id="login">
+  <h2><span lang="en">Stage 7: login, checked once at the handshake</span><span lang="zh-Hant">階段 7：登入驗證，只在握手時檢查一次</span></h2>
+  <p lang="en">The handshake is an HTTP request, so Spring Security checks it like any other. After <code>101</code> nothing asks again who is on the other end. That one fact causes most of what follows.</p>
+  <p lang="zh-Hant">握手是 HTTP 請求，所以 Spring Security 用同一套方式檢查。回了 <code>101</code> 之後，就不會再有人確認對方是誰。下面的問題大多由此而來。</p>
+  <p class="tag"><code>auth/SecurityConfig.java</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
+<pre><code>SecurityFilterChain securityFilterChain(HttpSecurity http) {
+  return http.authorizeHttpRequests(requests -&gt; requests.anyRequest().authenticated())
+      .formLogin(Customizer.withDefaults())
+      .httpBasic(Customizer.withDefaults())
+      .exceptionHandling(errors -&gt; errors.defaultAuthenticationEntryPointFor(
+          new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), pathPattern("/ws/**")))
+      .build();
+}</code></pre>
+  <ul lang="en">
+    <li><strong>Browsers</strong> log in with a form. The session cookie then goes along with every handshake. It is <code>HttpOnly</code>, so scripts cannot read it, unlike a token in <code>localStorage</code>.</li>
+    <li><strong>The gateway</strong> is a Java client and can set headers, so it sends <code>Authorization: Basic</code> and has no session. If the password is wrong, its log shows <code>401</code> and it keeps retrying.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><strong>瀏覽器</strong>用表單登入，之後每次握手都會自動帶上 session cookie。Cookie 是 <code>HttpOnly</code>，腳本讀不到，這點和放在 <code>localStorage</code> 的 token 不同。</li>
+    <li><strong>Gateway</strong> 是 Java client，可以自己設定 header，所以送 <code>Authorization: Basic</code>，不會有 session。密碼錯誤時，log 會出現 <code>401</code>，並持續重試。</li>
+  </ul>
+
+  <h3><span lang="en">The page cannot see the 401</span><span lang="zh-Hant">頁面看不到 401</span></h3>
+  <p lang="en">When a handshake is rejected, the browser reports <code>1006</code>, the same code as a server that is down. A page that only looks at the code would retry forever. So it asks the same URL again over plain HTTP, where the status is visible:</p>
+  <p lang="zh-Hant">握手被拒時，瀏覽器只給 <code>1006</code>，和 server 沒開時一樣。只看代碼的話，頁面會永遠重試下去。所以改用一般的 HTTP 再問一次同一個網址，這時就看得到狀態碼：</p>
+  <p class="tag"><code>static/quotes.html</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
+<pre><code>async function stopIfLoggedOut() {
+  const response = await fetch('/ws/quotes', { method: 'HEAD' }).catch(() =&gt; null);
+  if (response?.status === 401) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    log('登入已失效，不再自動重連', 'bad');
+    view.state('LOGIN');
+  }
+}</code></pre>
+  <ul lang="en">
+    <li><strong>Why <code>HEAD</code>.</strong> After a login, Spring Security returns the user to the last <code>GET</code> it rejected. With <code>GET</code>, that could be <code>/ws/quotes</code> instead of the page.</li>
+    <li><strong>Why a special entry point.</strong> The default <code>401</code> carries <code>WWW-Authenticate: Basic</code>, and a browser may answer that with its own password dialog. For <code>/ws/**</code> the header is left out.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><strong>為什麼用 <code>HEAD</code>。</strong>登入後，Spring Security 會把使用者送回最後一個被拒絕的 <code>GET</code>。用 <code>GET</code> 的話，可能會回到 <code>/ws/quotes</code>，而不是頁面。</li>
+    <li><strong>為什麼要另外設定 entry point。</strong>預設的 <code>401</code> 會附上 <code>WWW-Authenticate: Basic</code>，瀏覽器看到後可能會跳出內建的帳密視窗。所以 <code>/ws/**</code> 不送這個 header。</li>
+  </ul>
+
+  <h3><span lang="en">A cookie also works for a hostile page</span><span lang="zh-Hant">惡意網頁也用得到 cookie</span></h3>
+  <p lang="en">WebSocket is not covered by CORS, so any page can try to open one to this server, and the browser adds the cookie by itself. Two checks stop that. <code>SameSite=Strict</code> keeps the cookie away from other sites, but it ignores the port, so <code>localhost:3000</code> still counts as the same site. The <code>Origin</code> check compares the port too and answers <code>403</code>. Spring does it by default, so do not set the allowed origins to <code>*</code>.</p>
+  <p lang="zh-Hant">WebSocket 不受 CORS 限制，任何網頁都能嘗試連到這個 server，而且瀏覽器會自動帶上 cookie。有兩道檢查擋住它。<code>SameSite=Strict</code> 讓其他網站帶不到 cookie，但它不看 port，所以 <code>localhost:3000</code> 仍算同一個網站。<code>Origin</code> 檢查連 port 都會比對，不符就回 <code>403</code>。這是 Spring 的預設行為，所以不要把允許的 origin 設成 <code>*</code>。</p>
+
+  <h3><span lang="en">When the login ends, so must the connection</span><span lang="zh-Hant">登入結束，連線也要結束</span></h3>
+  <p lang="en">Nothing in this project does that, and nothing has to. The Jakarta WebSocket specification requires the server to close with <code>1008</code> as soon as the login is no longer valid, and Tomcat does. We had planned to write it and found it while reading the Tomcat source. <code>LoginTest</code> confirms it for echo, quotes and STOMP.</p>
+  <p lang="zh-Hant">這個專案沒有為此寫程式，也不需要。Jakarta WebSocket 規範要求，登入一失效，server 就要以 <code>1008</code> 關閉連線，Tomcat 已經實作。我們原本打算自己寫，讀 Tomcat 原始碼時才發現。<code>LoginTest</code> 確認 echo、報價和 STOMP 都有效。</p>
+  <ul lang="en">
+    <li><strong>Watching does not count as activity.</strong> Only HTTP requests keep a login session alive. Someone who just watches quotes is logged out after 30 minutes, the default. We kept that, because the login policy should decide. To change it, raise <code>server.servlet.session.timeout</code>, or refresh the session from the socket with <code>HttpSession.Accessor</code> (Servlet 6.1).</li>
+    <li><strong>A connection without a session never expires.</strong> This applies to the gateway. Changing its password does not close a connection that is already open.</li>
+    <li><strong>Sessions live in memory.</strong> After a restart everyone has to log in again.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><strong>只看報價不算有活動。</strong>只有 HTTP 請求會延長登入時間。一直看報價的人，30 分鐘（預設值）後仍會被登出。我們保留這個行為，因為應該由登入政策決定。想改的話，可以調高 <code>server.servlet.session.timeout</code>，或用 <code>HttpSession.Accessor</code>（Servlet 6.1）從 socket 端延長 session。</li>
+    <li><strong>沒有 session 的連線不會過期。</strong>Gateway 就是這樣。改了它的密碼，已經建立的連線也不會中斷。</li>
+    <li><strong>Session 只存在記憶體。</strong>重啟後所有人都要重新登入。</li>
+  </ul>
+  <p lang="en">This is still a local setup. The passwords are in the <code>application*.yaml</code> files, and over <code>ws://</code> a Basic header can be read by anyone on the network. A real system needs <code>wss://</code> and secrets from outside the repository. With STOMP, <code>@EnableWebSocketSecurity</code> adds a CSRF token on <code>CONNECT</code> and rules per destination. With one public topic and the <code>Origin</code> check in place, it is not used here.</p>
+  <p lang="zh-Hant">這仍然只適合本機。密碼寫在 <code>application*.yaml</code>，而且走 <code>ws://</code> 時，同一個網路上的人都能讀到 Basic header。正式環境要用 <code>wss://</code>，密碼也要放在 repository 之外。STOMP 另外有 <code>@EnableWebSocketSecurity</code>，會在 <code>CONNECT</code> 檢查 CSRF token，也能為每個 destination 設定權限。這裡只有一個公開的 topic，也已經檢查 <code>Origin</code>，所以沒有使用。</p>
+</section>
+
 <section id="run">
   <h2><span lang="en">Run it, then break it</span><span lang="zh-Hant">先跑起來，再弄壞它</span></h2>
   <p lang="en">You need JDK 25 installed; Gradle will not download it for this project.</p>
@@ -694,15 +763,15 @@ public void configureClientInboundChannel(ChannelRegistration registration) {
   <p lang="zh-Hant">沒有指定 profile 時，一個 process 包辦所有工作。要分成兩個角色，請開兩個 terminal：</p>
 <pre><code>./gradlew bootRun --args='--spring.profiles.active=quote-source'   # :8081
 ./gradlew bootRun --args='--spring.profiles.active=gateway'        # :8080</code></pre>
-  <p lang="en">The start page is the echo test. <code>/quotes.html</code> shows the quote push and <code>/stomp.html</code> the STOMP version. The colour is the connection: blue is open, red is waiting to reconnect. Open the quote page in two tabs to see the same <code>seq</code> in both, then disconnect one for a few seconds and connect again: the page gets the quotes it missed.</p>
-  <p lang="zh-Hant">首頁是 echo 測試，<code>/quotes.html</code> 是報價推送，<code>/stomp.html</code> 是 STOMP 版本。顏色代表連線狀態：藍色是已連線，紅色是等待重連。用兩個分頁開報價頁面會看到相同的 <code>seq</code>。把其中一個斷線幾秒再連上，頁面會補回漏掉的報價。</p>
+  <p lang="en">Log in with the account in <code>src/main/resources/application.yaml</code>. The start page is the echo test. <code>/quotes.html</code> shows the quote push and <code>/stomp.html</code> the STOMP version. The colour is the connection: blue is open, red is waiting to reconnect, grey is not connected or logged out. Open the quote page in two tabs to see the same <code>seq</code> in both, then disconnect one for a few seconds and connect again: the page gets the quotes it missed.</p>
+  <p lang="zh-Hant">用 <code>src/main/resources/application.yaml</code> 裡的帳號登入。首頁是 echo 測試，<code>/quotes.html</code> 是報價推送，<code>/stomp.html</code> 是 STOMP 版本。顏色代表連線狀態：藍色是已連線，紅色是等待重連，灰色是未連線或需要登入。用兩個分頁開報價頁面會看到相同的 <code>seq</code>。把其中一個斷線幾秒再連上，頁面會補回漏掉的報價。</p>
 
   <h3><span lang="en">See the raw handshake</span><span lang="zh-Hant">看原始的握手</span></h3>
-<pre><code>curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
+<pre><code>curl -i -N -u demo:local-demo -H "Connection: Upgrade" -H "Upgrade: websocket" \
   -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
   http://localhost:8080/ws/echo</code></pre>
-  <p lang="en">Expect <code>101</code> and the accept value shown in the handshake section. Press Ctrl+C to leave. In the browser, open DevTools, Network, and select the socket to watch its frames.</p>
-  <p lang="zh-Hant">應該會看到 <code>101</code>，以及握手章節列出的 accept 值，按 Ctrl+C 離開。瀏覽器可以在 DevTools 的 Network 點選該連線，查看每個 frame。</p>
+  <p lang="en">Expect <code>101</code> and the accept value shown in the handshake section, or <code>401</code> without <code>-u</code>. Press Ctrl+C to leave. In the browser, open DevTools, Network, and select the socket to watch its frames.</p>
+  <p lang="zh-Hant">應該會看到 <code>101</code>，以及握手章節列出的 accept 值。拿掉 <code>-u</code> 會看到 <code>401</code>。按 Ctrl+C 離開。瀏覽器可以在 DevTools 的 Network 點選該連線，查看每個 frame。</p>
 
   <h3><span lang="en">Compare the failures</span><span lang="zh-Hant">比較各種故障</span></h3>
   <p lang="en">Connect from the page before each one.</p>
@@ -714,11 +783,13 @@ public void configureClientInboundChannel(ChannelRegistration registration) {
       <tr><td><code>kill -9 &lt;pid&gt;</code></td><td><code>1006</code>, <code>wasClean: false</code></td><td><span lang="en">TCP closed with no close frame</span><span lang="zh-Hant">TCP 關閉，但沒有 close frame</span></td></tr>
       <tr><td><code>kill -STOP &lt;pid&gt;</code>, <span lang="en">echo page</span><span lang="zh-Hant">echo 頁面</span></td><td><span lang="en">Nothing. The page still says OPEN</span><span lang="zh-Hant">沒有任何反應，頁面仍顯示 OPEN</span></td><td><span lang="en">The process is frozen but TCP is alive, and this page has no heartbeat</span><span lang="zh-Hant">Process 凍結但 TCP 還活著，而這個頁面沒有 heartbeat</span></td></tr>
       <tr><td><code>kill -STOP &lt;pid&gt;</code>, <span lang="en">quotes page</span><span lang="zh-Hant">報價頁面</span></td><td><span lang="en">After about 25 seconds the page gives up and starts to reconnect. It recovers after <code>kill -CONT</code></span><span lang="zh-Hant">約 25 秒後，頁面判定連線失效並開始重連。<code>kill -CONT</code> 之後會恢復</span></td><td><span lang="en">No quote and no heartbeat arrived</span><span lang="zh-Hant">報價和 heartbeat 都沒有來</span></td></tr>
-      <tr><td><span lang="en">Stop <code>bootRun</code>, wait, start it again (quotes page)</span><span lang="zh-Hant">停掉 <code>bootRun</code>，等一下再啟動（報價頁面）</span></td><td><span lang="en">The waits get longer, then the page returns by itself and reports that it cannot resume</span><span lang="zh-Hant">等待時間逐次拉長，之後自動連回，並顯示無法接續</span></td><td><span lang="en">The new process has a new <code>streamId</code> and no history</span><span lang="zh-Hant">新 process 的 <code>streamId</code> 不同，也沒有歷史報價</span></td></tr>
+      <tr><td><span lang="en">Stop <code>bootRun</code>, wait, start it again (quotes page)</span><span lang="zh-Hant">停掉 <code>bootRun</code>，等一下再啟動（報價頁面）</span></td><td><span lang="en">The waits get longer. Once the server is back, the page stops retrying and asks for a login</span><span lang="zh-Hant">等待時間逐次拉長。Server 回來後，頁面停止重連並要求登入</span></td><td><span lang="en">Login sessions were only in memory, so the handshake gets <code>401</code></span><span lang="zh-Hant">登入紀錄只在記憶體，所以握手得到 <code>401</code></span></td></tr>
+      <tr><td><span lang="en">Log out in a second tab</span><span lang="zh-Hant">在另一個分頁登出</span></td><td><code>1008</code>, <span lang="en">and no retry</span><span lang="zh-Hant">不會重連</span></td><td><span lang="en">Tomcat closes every socket that used this login</span><span lang="zh-Hant">Tomcat 會關閉用這個登入建立的所有連線</span></td></tr>
+      <tr><td><span lang="en">Start with <code>--args='--server.servlet.session.timeout=1m'</code> and only watch</span><span lang="zh-Hant">用 <code>--args='--server.servlet.session.timeout=1m'</code> 啟動，然後只看報價</span></td><td><span lang="en"><code>1008</code> after one to two minutes</span><span lang="zh-Hant">1 到 2 分鐘後收到 <code>1008</code></span></td><td><span lang="en">Quotes do not extend the login</span><span lang="zh-Hant">收報價不會延長登入時間</span></td></tr>
       <tr><td><span lang="en">Two processes: <code>kill -STOP</code> the source for 40 seconds, then <code>kill -CONT</code></span><span lang="zh-Hant">兩個 process：用 <code>kill -STOP</code> 凍結 source 40 秒，再 <code>kill -CONT</code></span></td><td><span lang="en">Prices stop but the page stays OPEN. Then the missing quotes arrive with no gap in <code>seq</code></span><span lang="zh-Hant">價格停住，但頁面仍是 OPEN。恢復後補上報價，<code>seq</code> 沒有缺漏</span></td><td><span lang="en">The gateway noticed the silence, reconnected and resumed</span><span lang="zh-Hant">gateway 發現沒有訊息，重連後接續</span></td></tr>
       <tr><td><span lang="en">Two processes: <code>kill</code> the source, then start it again</span><span lang="zh-Hant">兩個 process：<code>kill</code> source 後再啟動</span></td><td><span lang="en">The gateway logs <code>upstream closed: code: 1001</code>. Later the page reports that it cannot resume</span><span lang="zh-Hant">gateway 的 log 出現 <code>upstream closed: code: 1001</code>，之後頁面顯示無法接續</span></td><td><span lang="en">A normal shutdown, then a new <code>streamId</code></span><span lang="zh-Hant">正常關機，重啟後 <code>streamId</code> 不同</span></td></tr>
       <tr><td><span lang="en">STOMP page: disconnect for 5 seconds, then connect</span><span lang="zh-Hant">STOMP 頁面：斷線 5 秒後再連線</span></td><td><span lang="en">The chart breaks and about 5 quotes are missing</span><span lang="zh-Hant">走勢圖中斷，漏收約 5 筆</span></td><td><span lang="en">The simple broker has no history to replay</span><span lang="zh-Hant">Simple broker 沒有歷史可以補送</span></td></tr>
-      <tr><td><span lang="en">Leave curl connected to <code>/ws/quotes</code></span><span lang="zh-Hant">用 curl 連上 <code>/ws/quotes</code> 後放著</span></td><td><span lang="en">After 25 to 35 seconds the server logs <code>pong timeout</code></span><span lang="zh-Hant">25 到 35 秒後，server 的 log 出現 <code>pong timeout</code></span></td><td><span lang="en">curl reads the frames but never answers a ping</span><span lang="zh-Hant">curl 會讀取 frame，但不會回 Pong</span></td></tr>
+      <tr><td><span lang="en">Leave the curl command above connected to <code>/ws/quotes</code></span><span lang="zh-Hant">用上面的 curl 指令連上 <code>/ws/quotes</code> 後放著</span></td><td><span lang="en">After 25 to 35 seconds the server logs <code>pong timeout</code></span><span lang="zh-Hant">25 到 35 秒後，server 的 log 出現 <code>pong timeout</code></span></td><td><span lang="en">curl reads the frames but never answers a ping</span><span lang="zh-Hant">curl 會讀取 frame，但不會回 Pong</span></td></tr>
     </tbody>
   </table></div>
   <p lang="en">Find the process with <code>lsof -ti tcp:8080 -sTCP:LISTEN</code> (<code>8081</code> for the source), and wake a frozen one with <code>kill -CONT &lt;pid&gt;</code>.</p>
@@ -733,10 +804,11 @@ public void configureClientInboundChannel(ChannelRegistration registration) {
       <tr><td><strong>1. <span lang="en">Handshake</span><span lang="zh-Hant">握手</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Echo endpoint, test page</span><span lang="zh-Hant">Echo endpoint、測試頁</span></td><td><span lang="en">curl shows 101, DevTools shows frames</span><span lang="zh-Hant">curl 看到 101，DevTools 看到 frame</span></td></tr>
       <tr><td><strong>2. client to server</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Quote push, session registry, slow clients</span><span lang="zh-Hant">推送報價、管理 session、處理慢 client</span></td><td><span lang="en">Several tabs receive; a slow one is dropped without affecting the rest</span><span lang="zh-Hant">多個分頁都收到；慢 client 被踢除且不影響其他人</span></td></tr>
       <tr><td><strong>3. Heartbeat</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Ping and pong timeout, application heartbeat</span><span lang="zh-Hant">Ping / Pong 逾時、應用層 heartbeat</span></td><td><span lang="en"><code>kill -STOP</code> is noticed in time</span><span lang="zh-Hant"><code>kill -STOP</code> 能在時限內被發現</span></td></tr>
-      <tr><td><strong>4. <span lang="en">Browser reconnect</span><span lang="zh-Hant">瀏覽器重連</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Backoff, close-code policy, <code>lastSeq</code></span><span lang="zh-Hant">Backoff、close code 策略、<code>lastSeq</code></span></td><td><span lang="en">Restart the gateway; the page returns by itself</span><span lang="zh-Hant">重啟 gateway，頁面自動連回</span></td></tr>
+      <tr><td><strong>4. <span lang="en">Browser reconnect</span><span lang="zh-Hant">瀏覽器重連</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Backoff, close-code policy, <code>lastSeq</code></span><span lang="zh-Hant">Backoff、close code 策略、<code>lastSeq</code></span></td><td><span lang="en">Freeze the server; the page reconnects by itself and fills the gap</span><span lang="zh-Hant">凍結 server，頁面自動重連並補回報價</span></td></tr>
       <tr><td><strong>5. server to server</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Second process, Java client, state machine, clean shutdown</span><span lang="zh-Hant">第二個 process、Java client、狀態機、正常關機</span></td><td><span lang="en">Freeze the source; no <code>seq</code> is missing. Restart it; browsers stay connected</span><span lang="zh-Hant">凍結 quote-source，<code>seq</code> 沒有缺漏；重啟它，瀏覽器不會斷線</span></td></tr>
       <tr><td><strong>6. STOMP</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Stages 2 and 3 again, with the framework</span><span lang="zh-Hant">用框架重做階段 2、3</span></td><td><span lang="en">The same failure tests</span><span lang="zh-Hant">跑同一組故障測試</span></td></tr>
-      <tr><td>7. <span lang="en">Optional</span><span lang="zh-Hant">選修</span></td><td><span lang="en">Authentication, several gateways with Redis Pub/Sub, Nginx with <code>wss</code></span><span lang="zh-Hant">認證、多台 gateway 搭配 Redis Pub/Sub、Nginx 與 <code>wss</code></span></td><td><span lang="en">Decided per topic</span><span lang="zh-Hant">依主題另訂</span></td></tr>
+      <tr><td><strong>7. <span lang="en">Login</span><span lang="zh-Hant">登入驗證</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Session cookie for browsers, Basic for the gateway</span><span lang="zh-Hant">瀏覽器用 session cookie，gateway 用 Basic</span></td><td><span lang="en">No login gets <code>401</code>, another origin <code>403</code>, a logout closes with <code>1008</code></span><span lang="zh-Hant">沒登入回 <code>401</code>，其他 origin 回 <code>403</code>，登出後以 <code>1008</code> 關閉</span></td></tr>
+      <tr><td><span lang="en">Optional</span><span lang="zh-Hant">選修</span></td><td><span lang="en">Two gateways behind Nginx, <code>wss</code></span><span lang="zh-Hant">Nginx 後面放兩台 gateway、<code>wss</code></span></td><td><span lang="en">Decided later</span><span lang="zh-Hant">之後再訂</span></td></tr>
     </tbody>
   </table></div>
 </section>
@@ -747,6 +819,8 @@ public void configureClientInboundChannel(ChannelRegistration registration) {
     <li><a href="https://www.rfc-editor.org/rfc/rfc6455">RFC 6455</a>: <span lang="en">handshake, frames, masking, close codes, reconnect backoff (7.2.3)</span><span lang="zh-Hant">握手、frame、mask、close code、重連 backoff（7.2.3）</span></li>
     <li><a href="https://websockets.spec.whatwg.org/">WHATWG WebSockets Standard</a>: <span lang="en">what the browser API can and cannot do</span><span lang="zh-Hant">瀏覽器 API 能做與不能做的事</span></li>
     <li><a href="https://docs.spring.io/spring-framework/reference/web/websocket.html">Spring Framework: WebSockets</a>, <span lang="en">and the 7.1.1 source of <code>spring-websocket</code> and <code>spring-messaging</code></span><span lang="zh-Hant">以及 <code>spring-websocket</code>、<code>spring-messaging</code> 7.1.1 原始碼</span></li>
+    <li><a href="https://jakarta.ee/specifications/websocket/2.2/jakarta-websocket-spec-2.2">Jakarta WebSocket 2.2</a>: <span lang="en">closing with <code>1008</code> when the login ends (7.2)</span><span lang="zh-Hant">登入失效時以 <code>1008</code> 關閉（7.2）</span></li>
+    <li><a href="https://docs.spring.io/spring-security/reference/servlet/integrations/websocket.html">Spring Security: WebSocket</a>, <span lang="en">and the 7.2.1 source</span><span lang="zh-Hant">以及 7.2.1 原始碼</span></li>
     <li><a href="https://nginx.org/en/docs/http/websocket.html">Nginx: WebSocket proxying</a>: <span lang="en">the 60-second default</span><span lang="zh-Hant">60 秒的預設值</span></li>
     <li><span lang="en">Tomcat 11.0.30, <code>org.apache.tomcat.websocket.Constants</code>: the 20-second send limit; <code>SocketWrapperBase</code>: what an interrupt does to a blocked write</span><span lang="zh-Hant">Tomcat 11.0.30 的 <code>org.apache.tomcat.websocket.Constants</code>：20 秒的送出上限；<code>SocketWrapperBase</code>：卡住的寫入被 interrupt 時的行為</span></li>
   </ul>

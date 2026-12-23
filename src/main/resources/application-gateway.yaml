@@ -1,2 +1,5 @@
 quote-source:
   url: ws://localhost:8081/ws/quotes
+  username: gateway
+  # 只供本機練習，正式環境用環境變數 QUOTE_SOURCE_PASSWORD 覆寫
+  password: local-gateway

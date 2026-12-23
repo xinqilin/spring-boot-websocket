@@ -1,2 +1,13 @@
 server:
   port: 8081
+  servlet:
+    session:
+      cookie:
+        # 同一台主機的 cookie 不分 port，名稱相同會蓋掉 8080 的登入
+        name: QUOTE_SOURCE_SESSION
+spring:
+  security:
+    # 給 gateway 用的帳號，要和 application-gateway.yaml 相同
+    user:
+      name: gateway
+      password: local-gateway

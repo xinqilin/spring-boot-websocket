@@ -3,8 +3,10 @@ package com.bill.websocket.quote;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.bill.websocket.TestUser;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Instant;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutionException;
@@ -102,8 +104,8 @@ class QuoteResumeTest {
         received.add(jsonMapper.readTree(message.getPayload()));
       }
     };
-    return new StandardWebSocketClient().execute(clientHandler, "ws://localhost:" + port + "/ws/quotes" + query)
-        .get(5, TimeUnit.SECONDS);
+    return new StandardWebSocketClient().execute(clientHandler, TestUser.headers(),
+        URI.create("ws://localhost:" + port + "/ws/quotes" + query)).get(5, TimeUnit.SECONDS);
   }
 
 }

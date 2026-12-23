@@ -2,7 +2,9 @@ package com.bill.websocket.echo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bill.websocket.TestUser;
 import java.io.IOException;
+import java.net.URI;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -33,8 +35,8 @@ class EchoWebSocketTest {
       }
     };
 
-    try (WebSocketSession session = new StandardWebSocketClient()
-        .execute(clientHandler, "ws://localhost:{port}/ws/echo", port).get(5, TimeUnit.SECONDS)) {
+    try (WebSocketSession session = new StandardWebSocketClient().execute(clientHandler, TestUser.headers(),
+        URI.create("ws://localhost:" + port + "/ws/echo")).get(5, TimeUnit.SECONDS)) {
       session.sendMessage(new TextMessage("hello"));
 
       assertThat(received.poll(5, TimeUnit.SECONDS)).isEqualTo("echo: hello");

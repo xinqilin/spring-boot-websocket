@@ -2,9 +2,11 @@ package com.bill.websocket.stomp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bill.websocket.TestUser;
 import jakarta.websocket.ContainerProvider;
 import jakarta.websocket.WebSocketContainer;
 import java.io.IOException;
+import java.net.URI;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -38,8 +40,8 @@ class StompProbe extends TextWebSocketHandler implements AutoCloseable {
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
     WebSocketContainer container = ContainerProvider.getWebSocketContainer();
     container.setDefaultMaxTextMessageBufferSize(1024 * 1024);
-    session = new StandardWebSocketClient(container).execute(this, "ws://localhost:{port}/ws/stomp", port)
-        .get(5, TimeUnit.SECONDS);
+    session = new StandardWebSocketClient(container).execute(this, TestUser.headers(),
+        URI.create("ws://localhost:" + port + "/ws/stomp")).get(5, TimeUnit.SECONDS);
     send("CONNECT\naccept-version:1.2\nhost:localhost\nheart-beat:" + heartbeat + "\n\n\0");
     assertThat(frames.poll(5, TimeUnit.SECONDS)).startsWith("CONNECTED\n");
     send("SUBSCRIBE\nid:0\ndestination:" + StompQuotePublisher.DESTINATION + "\n\n\0");

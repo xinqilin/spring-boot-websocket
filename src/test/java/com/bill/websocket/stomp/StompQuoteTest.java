@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.bill.websocket.SpringBootWebsocketApplication;
+import com.bill.websocket.TestUser;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -28,6 +29,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessageType;
@@ -174,7 +176,8 @@ class StompQuoteTest {
 
   private HttpResponse<String> get(String path) throws IOException, InterruptedException {
     try (HttpClient client = HttpClient.newHttpClient()) {
-      return client.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build(),
+      return client.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+          .header(HttpHeaders.AUTHORIZATION, TestUser.headers().getFirst(HttpHeaders.AUTHORIZATION)).build(),
           HttpResponse.BodyHandlers.ofString());
     }
   }

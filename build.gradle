@@ -19,6 +19,7 @@ repositories {
 }
 
 dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-websocket'
     runtimeOnly 'org.webjars.npm:stomp__stompjs:7.5.0'
     compileOnly 'org.projectlombok:lombok'

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
+import com.bill.websocket.TestUser;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetAddress;
@@ -133,7 +134,8 @@ class UpstreamClientTest {
   void should_retry_when_handshakeNeverCompletes() throws IOException {
     try (ServerSocket frozenSource = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
       frozenSource.setSoTimeout(10_000);
-      client = new UpstreamClient(gateway, jsonMapper, quotesUrl(frozenSource.getLocalPort()), NEVER_SILENT);
+      client = new UpstreamClient(gateway, jsonMapper, quotesUrl(frozenSource.getLocalPort()), TestUser.headers(),
+          NEVER_SILENT);
       client.start();
 
       try (Socket first = frozenSource.accept(); Socket second = frozenSource.accept()) {
@@ -154,7 +156,7 @@ class UpstreamClientTest {
   }
 
   private void connect(Duration silenceLimit) throws InterruptedException {
-    client = new UpstreamClient(gateway, jsonMapper, quotesUrl(port), silenceLimit);
+    client = new UpstreamClient(gateway, jsonMapper, quotesUrl(port), TestUser.headers(), silenceLimit);
     client.start();
     assertThat(next()).isInstanceOfSatisfying(Welcome.class, welcome -> assertThat(welcome.resumed()).isFalse());
   }

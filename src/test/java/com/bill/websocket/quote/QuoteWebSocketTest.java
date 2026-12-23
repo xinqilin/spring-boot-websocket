@@ -2,7 +2,9 @@ package com.bill.websocket.quote;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bill.websocket.TestUser;
 import java.io.IOException;
+import java.net.URI;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutionException;
@@ -62,8 +64,8 @@ class QuoteWebSocketTest {
         received.add(jsonMapper.readTree(message.getPayload()));
       }
     };
-    return new StandardWebSocketClient().execute(clientHandler, "ws://localhost:{port}/ws/quotes", port)
-        .get(5, TimeUnit.SECONDS);
+    return new StandardWebSocketClient().execute(clientHandler, TestUser.headers(),
+        URI.create("ws://localhost:" + port + "/ws/quotes")).get(5, TimeUnit.SECONDS);
   }
 
 }

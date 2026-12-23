@@ -17,6 +17,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-app
 .status{margin:16px 0 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px}
 .status strong{font-size:20px}
 .status span{font-size:15px;overflow-wrap:anywhere}
+.status a{display:none;color:inherit;font-weight:600}
+[data-state=LOGIN] .status a{display:inline}
 .hero{margin:20px 0 0;font-size:clamp(68px,14vw,176px);font-weight:700;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .hero.words{font-size:clamp(40px,8vw,104px);line-height:1.1}
 .hero.words+.status{padding-bottom:36px}

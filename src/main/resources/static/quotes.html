@@ -13,6 +13,7 @@
       <a href="/">Echo</a>
       <a href="/quotes.html" aria-current="page">報價（raw）</a>
       <a href="/stomp.html">報價（STOMP）</a>
+      <a href="/logout">登出</a>
     </nav>
   </header>
 
@@ -20,7 +21,7 @@
     <h1>報價推送：手寫的 WebSocket</h1>
     <p class="hero" id="price">--</p>
     <p class="change"><span id="symbol">尚無報價</span> <span id="change"></span></p>
-    <p class="status"><strong id="state">未連線 CLOSED</strong> <span id="detail"></span></p>
+    <p class="status"><strong id="state">未連線 CLOSED</strong> <span id="detail"></span> <a href="/quotes.html">重新登入</a></p>
     <div class="chart">
       <svg id="chart" role="img" aria-label="最近 60 筆報價的走勢，完整數值在下方紀錄"></svg>
       <div class="tip" id="tip" hidden></div>
@@ -122,6 +123,9 @@
         if (!NO_RETRY.has(event.code)) {
           scheduleReconnect();
         }
+        if (event.code !== 1000) {
+          stopIfLoggedOut();
+        }
       };
       log('連線中');
     }
@@ -132,6 +136,17 @@
       attempt += 1;
       retryTimer = setTimeout(connect, delay);
       log(`第 ${attempt} 次重連: ${(delay / 1000).toFixed(1)} 秒後（上限 ${ceiling / 1000} 秒）`);
+    }
+
+    /** 握手被拒時，瀏覽器只給 1006，看不到 401。所以用一般的 HTTP 請求再問一次同一個網址。 */
+    async function stopIfLoggedOut() {
+      const response = await fetch('/ws/quotes', { method: 'HEAD' }).catch(() => null);
+      if (response?.status === 401) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+        log('登入已失效，不再自動重連', 'bad');
+        view.state('LOGIN');
+      }
     }
 
     function checkSilence() {
