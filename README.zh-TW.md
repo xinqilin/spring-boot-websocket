@@ -9,7 +9,7 @@
       client to server        server to server
 ```
 
-目前只有 echo endpoint，上圖的兩個角色是階段 5 的目標。
+目前有 echo endpoint 和報價推送，都在同一個 process。上圖的兩個角色是階段 5 的目標。
 
 ## 說明文件
 
@@ -33,7 +33,10 @@ Spring Boot 4.2.1 和 Gradle 9.9.4 由 build 設定帶入。
 ./gradlew bootRun
 ```
 
-開啟 <http://localhost:8080>，連線後送出訊息。想看原始的握手，可以執行下面的指令，應該會回 `101`：
+- <http://localhost:8080>：echo 測試
+- <http://localhost:8080/quotes.html>：報價推送，每秒一筆
+
+想看原始的握手，可以執行下面的指令，應該會回 `101`：
 
 ```bash
 curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
@@ -51,7 +54,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 ## 階段規劃
 
 - [x] 1. 握手與 echo
-- [ ] 2. Client to server：推送、管理 session、處理慢 client
+- [x] 2. Client to server：推送、管理 session、處理慢 client
 - [ ] 3. Heartbeat：Ping / Pong 逾時與應用層 heartbeat
 - [ ] 4. 瀏覽器重連：backoff、close code、用 `lastSeq` 補資料
 - [ ] 5. Server to server：Java client、重連狀態機、正常關機
@@ -63,6 +66,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 | 路徑 | 內容 |
 |---|---|
 | `src/main/java/com/bill/websocket/echo` | 階段 1 的 handler 與設定 |
-| `src/main/resources/static/index.html` | 測試頁，原生 JavaScript |
-| `src/test/java/com/bill/websocket/echo` | 透過真實連線執行的整合測試 |
+| `src/main/java/com/bill/websocket/quote` | 階段 2 的報價推送，每個 client 一個 queue 和一條 writer thread |
+| `src/main/resources/static` | 測試頁，原生 JavaScript |
+| `src/test/java/com/bill/websocket` | 透過真實連線執行的整合測試 |
 | `docs` | 說明文件 |

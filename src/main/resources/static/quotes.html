@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>WebSocket 練習：報價推送</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    #price { font-size: 3rem; font-variant-numeric: tabular-nums; margin: .5rem 0; }
+    #log { height: 320px; overflow-y: auto; border: 1px solid #999; padding: .5rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>報價推送</h1>
+  <p><a href="/">回 Echo</a></p>
+  <p>狀態：<strong id="state">CLOSED</strong>，最後的 seq：<strong id="seq">無</strong></p>
+  <p id="price">--</p>
+  <p>
+    <button id="connect">連線</button>
+    <button id="disconnect">斷線</button>
+  </p>
+  <pre id="log"></pre>
+
+  <script>
+    const STATES = ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'];
+    const $ = (id) => document.getElementById(id);
+    let socket = null;
+    let lastSeq = null;
+
+    function log(line) {
+      $('state').textContent = STATES[socket.readyState];
+      $('log').textContent += `${new Date().toLocaleTimeString()}  ${line}\n`;
+      $('log').scrollTop = $('log').scrollHeight;
+    }
+
+    function onQuote(quote) {
+      if (lastSeq !== null && quote.seq > lastSeq + 1) {
+        log(`漏了 ${quote.seq - lastSeq - 1} 筆: seq: ${lastSeq + 1} 到 ${quote.seq - 1}`);
+      }
+      lastSeq = quote.seq;
+      $('seq').textContent = quote.seq;
+      $('price').textContent = `${quote.symbol} ${quote.price.toFixed(2)}`;
+      log(`seq: ${quote.seq}, price: ${quote.price.toFixed(2)}`);
+    }
+
+    function connect() {
+      if (socket && socket.readyState !== WebSocket.CLOSED) {
+        log('已有連線，先斷線再重連');
+        return;
+      }
+      const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+      socket = new WebSocket(`${scheme}://${location.host}/ws/quotes`);
+      socket.onopen = () => log('open');
+      socket.onmessage = (event) => onQuote(JSON.parse(event.data));
+      socket.onclose = (event) =>
+        log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`);
+      log('連線中');
+    }
+
+    $('connect').addEventListener('click', connect);
+    $('disconnect').addEventListener('click', () => socket.close(1000, 'user closed'));
+    connect();
+  </script>
+</body>
+</html>

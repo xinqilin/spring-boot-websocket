@@ -9,7 +9,7 @@ browser ──ws──> gateway :8080 ──ws──> quote-source :8081
      client to server        server to server
 ```
 
-The echo endpoint is the only part that exists so far. The two roles above are the target for stage 5.
+The echo endpoint and the quote push exist so far, both in one process. The two roles above are the target for stage 5.
 
 ## Guide
 
@@ -33,7 +33,10 @@ Spring Boot 4.2.1 and Gradle 9.9.4 come with the build.
 ./gradlew bootRun
 ```
 
-Open <http://localhost:8080>, connect, and send a message. To see the raw handshake, which should answer `101`:
+- <http://localhost:8080>: echo test
+- <http://localhost:8080/quotes.html>: quote push, one per second
+
+To see the raw handshake, which should answer `101`:
 
 ```bash
 curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
@@ -51,7 +54,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 ## Roadmap
 
 - [x] 1. Handshake and echo
-- [ ] 2. Client to server: push, session registry, slow clients
+- [x] 2. Client to server: push, session registry, slow clients
 - [ ] 3. Heartbeat: ping/pong timeout and an application-level heartbeat
 - [ ] 4. Browser reconnect: backoff, close codes, filling gaps with `lastSeq`
 - [ ] 5. Server to server: Java client, reconnect state machine, clean shutdown
@@ -63,6 +66,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 | Path | Content |
 |---|---|
 | `src/main/java/com/bill/websocket/echo` | Stage 1 handler and its configuration |
-| `src/main/resources/static/index.html` | Test page, plain JavaScript |
-| `src/test/java/com/bill/websocket/echo` | Integration test over a real connection |
+| `src/main/java/com/bill/websocket/quote` | Stage 2 quote push, one queue and one writer thread per client |
+| `src/main/resources/static` | Test pages, plain JavaScript |
+| `src/test/java/com/bill/websocket` | Integration tests over real connections |
 | `docs` | The guide |
