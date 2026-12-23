@@ -24,6 +24,7 @@ class QuoteSubscriber {
   private final BlockingQueue<WebSocketMessage<?>> queue = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
   private final Thread writer;
   private volatile long lastPongNanos = System.nanoTime();
+  private volatile CloseStatus closeStatus = NOT_RESPONDING;
 
   QuoteSubscriber(WebSocketSession session) {
     this.session = session;
@@ -59,6 +60,18 @@ class QuoteSubscriber {
     writer.interrupt();
   }
 
+  /**
+   * 關機時使用，告訴 client 這不是故障。只發出通知，用 awaitStopped 等它完成。
+   */
+  void goAway() {
+    closeStatus = CloseStatus.GOING_AWAY;
+    stop();
+  }
+
+  void awaitStopped(Duration timeout) throws InterruptedException {
+    writer.join(timeout);
+  }
+
   private void writeLoop() {
     try {
       while (true) {
@@ -76,7 +89,7 @@ class QuoteSubscriber {
 
   private void closeSession() {
     try {
-      session.close(NOT_RESPONDING);
+      session.close(closeStatus);
     } catch (IOException e) {
       log.debug("close failed: id: {}, cause: {}", session.getId(), e.toString());
     }

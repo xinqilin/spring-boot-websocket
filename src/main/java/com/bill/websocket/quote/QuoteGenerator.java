@@ -4,13 +4,15 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 假的報價來源，階段 5 會移到獨立的 quote-source process。
+ * 假的報價來源。gateway 的報價來自 quote-source，所以不啟用。沒有指定 profile 時也會啟用，單一 process 就能跑。
  */
 @Component
+@Profile("!gateway")
 @RequiredArgsConstructor
 class QuoteGenerator {
 

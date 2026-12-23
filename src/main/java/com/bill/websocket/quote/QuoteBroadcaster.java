@@ -8,6 +8,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.PingMessage;
 import org.springframework.web.socket.TextMessage;
@@ -21,11 +23,13 @@ import tools.jackson.databind.json.JsonMapper;
 class QuoteBroadcaster {
 
   private static final TextMessage HEARTBEAT = new TextMessage("{\"type\":\"heartbeat\"}");
+  private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(5);
 
   private final JsonMapper jsonMapper;
   private final Map<String, QuoteSubscriber> subscribers = new ConcurrentHashMap<>();
   private final QuoteHistory history = new QuoteHistory();
-  private final String streamId = UUID.randomUUID().toString();
+  /** gateway 連上 quote-source 後，會換成對方的 streamId。 */
+  private String streamId = UUID.randomUUID().toString();
 
   /**
    * 和 broadcast 共用同一個 lock：補送完成並加入名單之前，不會有新報價插進來，所以不會漏收，也不會亂序。
@@ -54,12 +58,29 @@ class QuoteBroadcaster {
   }
 
   /**
-   * 只能由同一條 thread 呼叫，每個 client 收到的順序才會一致。JSON 只轉一次，所有 client 共用。
+   * 呼叫端要依 seq 的順序呼叫。JSON 只轉一次，所有 client 共用。
    */
   synchronized void broadcast(Quote quote) {
     TextMessage message = toMessage(quote);
     history.add(quote.seq(), message);
     subscribers.forEach((sessionId, subscriber) -> sendOrDrop(sessionId, subscriber, message));
+  }
+
+  /**
+   * 換成另一條 stream，或同一條但中間有補不回來的缺口。舊的歷史已經接不上，所以清空，並通知所有 client 重新開始。
+   */
+  synchronized void startStream(String newStreamId) {
+    streamId = newStreamId;
+    history.clear();
+    TextMessage message = toMessage(new Welcome(newStreamId, false, 0));
+    subscribers.forEach((sessionId, subscriber) -> sendOrDrop(sessionId, subscriber, message));
+  }
+
+  /**
+   * 目前收到哪裡，還沒有任何報價時是 empty。
+   */
+  synchronized Optional<ResumePoint> position() {
+    return history.lastSeq().map(lastSeq -> new ResumePoint(streamId, lastSeq));
   }
 
   void pongReceived(String sessionId) {
@@ -81,6 +102,19 @@ class QuoteBroadcaster {
         sendOrDrop(sessionId, subscriber, new PingMessage(), HEARTBEAT);
       }
     });
+  }
+
+  /**
+   * Tomcat 關機時會先關掉 socket，client 只會看到 1006。這個事件比 Tomcat 停止更早，才來得及送出 1001。
+   */
+  @EventListener(ContextClosedEvent.class)
+  void closeAll() throws InterruptedException {
+    List<QuoteSubscriber> leaving = List.copyOf(subscribers.values());
+    leaving.forEach(QuoteSubscriber::goAway);
+    long deadline = System.nanoTime() + SHUTDOWN_TIMEOUT.toNanos();
+    for (QuoteSubscriber subscriber : leaving) {
+      subscriber.awaitStopped(Duration.ofNanos(deadline - System.nanoTime()));
+    }
   }
 
   private void sendOrDrop(String sessionId, QuoteSubscriber subscriber, WebSocketMessage<?>... messages) {

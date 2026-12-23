@@ -103,12 +103,12 @@ svg .b{font-weight:700}
         </g>
       </svg>
     </div>
-    <figcaption lang="en">The target design. The gateway is a server to the browsers and a client to the quote source, so one flow covers both cases.</figcaption>
-    <figcaption lang="zh-Hant">目標架構。gateway 對瀏覽器是 server，對 quote-source 是 client，一條資料流就涵蓋兩種情況。</figcaption>
+    <figcaption lang="en">The gateway is a server to the browsers and a client to the quote source, so one flow covers both cases.</figcaption>
+    <figcaption lang="zh-Hant">gateway 對瀏覽器是 server，對 quote-source 是 client，一條資料流就涵蓋兩種情況。</figcaption>
   </figure>
 
-  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 to 4: the echo endpoint, and the quote push with heartbeat and automatic reconnect. Everything marked “sketch” belongs to a later stage. The Java sketches compile against Spring Framework 7.1.1 but have not been run.</p>
-  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1 到 4 已寫進專案：echo，以及具備 heartbeat 和自動重連的報價推送。標示「草稿」的程式碼屬於後面的階段，Java 草稿已對 Spring Framework 7.1.1 編譯通過，但還沒有執行過。</p>
+  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 to 5: the echo endpoint, and the quote push from <code>quote-source</code> through <code>gateway</code> to the browser, with heartbeat and automatic reconnect on both connections.</p>
+  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1 到 5 已寫進專案：echo，以及從 <code>quote-source</code> 經 <code>gateway</code> 到瀏覽器的報價推送，兩段連線都有 heartbeat 和自動重連。</p>
 </header>
 
 <div class="page">
@@ -121,6 +121,7 @@ svg .b{font-weight:700}
   <a href="#sending"><span lang="en">Stage 2 code</span><span lang="zh-Hant">階段 2 程式碼</span></a>
   <a href="#heartbeat">Heartbeat</a>
   <a href="#reconnect"><span lang="en">Reconnect</span><span lang="zh-Hant">重連</span></a>
+  <a href="#server"><span lang="en">Server to server</span><span lang="zh-Hant">Server to server</span></a>
   <a href="#stomp">STOMP</a>
   <a href="#run"><span lang="en">Run it, break it</span><span lang="zh-Hant">執行與故障實驗</span></a>
   <a href="#roadmap"><span lang="en">Roadmap</span><span lang="zh-Hant">階段規劃</span></a>
@@ -235,7 +236,7 @@ Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=</code></pre>
       <tr><td><span lang="en">Connections</span><span lang="zh-Hant">連線數</span></td><td><span lang="en">Many, short-lived</span><span lang="zh-Hant">多、短命</span></td><td><span lang="en">Few, long-lived</span><span lang="zh-Hant">少、長命</span></td></tr>
       <tr><td><span lang="en">Who reconnects</span><span lang="zh-Hant">誰負責重連</span></td><td><span lang="en">JavaScript in the page</span><span lang="zh-Hant">頁面上的 JavaScript</span></td><td><span lang="en">Your Java code</span><span lang="zh-Hant">你的 Java 程式</span></td></tr>
       <tr><td>Ping</td><td><span lang="en">Only the server can start one. The browser answers with a pong by itself</span><span lang="zh-Hant">只有 server 能主動送，瀏覽器會自動回 Pong</span></td><td><span lang="en">Either side can send one</span><span lang="zh-Hant">兩端都能送</span></td></tr>
-      <tr><td><span lang="en">Detecting a dead peer</span><span lang="zh-Hant">偵測對方失聯</span></td><td><span lang="en">Server: missing pong. Page: no message for a while</span><span lang="zh-Hant">Server 看 Pong 逾時；頁面看多久沒收到訊息</span></td><td><span lang="en">Missing pong on both sides</span><span lang="zh-Hant">兩端都看 Pong 逾時</span></td></tr>
+      <tr><td><span lang="en">Detecting a dead peer</span><span lang="zh-Hant">偵測對方失聯</span></td><td><span lang="en">Server: missing pong. Page: no message for a while</span><span lang="zh-Hant">Server 看 Pong 逾時；頁面看多久沒收到訊息</span></td><td><span lang="en">Source: missing pong. Gateway: no message for a while</span><span lang="zh-Hant">Source 看 Pong 逾時；gateway 看多久沒收到訊息</span></td></tr>
       <tr><td><span lang="en">Authentication</span><span lang="zh-Hant">認證</span></td><td><span lang="en">Cookie or ticket</span><span lang="zh-Hant">Cookie 或 ticket</span></td><td><span lang="en"><code>Authorization</code> header or mTLS</span><span lang="zh-Hant"><code>Authorization</code> header 或 mTLS</span></td></tr>
       <tr><td><span lang="en">Main risk</span><span lang="zh-Hant">主要風險</span></td><td><span lang="en">One slow client holds up the others</span><span lang="zh-Hant">一個慢 client 拖住其他人</span></td><td><span lang="en">One lost connection starves every browser behind it</span><span lang="zh-Hant">斷一條線，後面所有瀏覽器都沒資料</span></td></tr>
     </tbody>
@@ -517,48 +518,100 @@ function scheduleReconnect() {
     <li><strong>補不了就明講。</strong>Server 重啟過，或漏掉超過 100 筆時，<code>resumed</code> 是 <code>false</code>，頁面從下一筆即時報價開始。看得見的缺口比默默漏掉好。</li>
     <li><strong>位置放在網址</strong>，因為瀏覽器不能設定 header。另外送一則訂閱訊息也可以，但會多出「已連線、還沒訂閱」的中間狀態。</li>
   </ul>
+</section>
 
-  <h3><span lang="en">Next, stage 5: the same thing in Java</span><span lang="zh-Hant">接下來的階段 5：在 Java 端做同樣的事</span></h3>
-  <p lang="en"><code>WebSocketConnectionManager</code> opens one connection when the application starts. If that fails it logs an error, and if the connection drops later it does nothing. The project uses <code>StandardWebSocketClient</code> directly:</p>
-  <p lang="zh-Hant"><code>WebSocketConnectionManager</code> 只在應用程式啟動時連一次。連線失敗只會記錄錯誤，之後斷線也不會處理。所以本專案直接使用 <code>StandardWebSocketClient</code>：</p>
-  <p class="tag"><span lang="en">Sketch</span><span lang="zh-Hant">草稿</span></p>
-<pre><code>void connect() {
-  reconnectPending.set(false);
-  if (stopped) {
-    return;
-  }
-  client.execute(this, null, uri).whenComplete((session, error) -&gt; {
-    if (error != null) {
-      scheduleReconnect();
+<section id="server">
+  <h2><span lang="en">Stage 5: the gateway is a client too</span><span lang="zh-Hant">階段 5：gateway 同時也是 client</span></h2>
+  <p lang="en">Two processes run the same code with different Spring profiles. <code>quote-source</code> generates quotes. <code>gateway</code> does not; it receives them over its own WebSocket connection and passes them on. Both push to their clients through the code from stages 2 to 4, so <code>quote-source</code> treats the gateway like any other client.</p>
+  <p lang="zh-Hant">兩個 process 執行同一份程式碼，只是 Spring profile 不同。<code>quote-source</code> 負責產生報價；<code>gateway</code> 不產生，而是用自己的 WebSocket 連線接收，再轉送出去。兩者都用階段 2 到 4 的程式碼推送，所以對 <code>quote-source</code> 來說，gateway 和其他 client 沒有差別。</p>
+
+  <h3><span lang="en">One thread owns the connection</span><span lang="zh-Hant">連線由一條 thread 負責到底</span></h3>
+  <p lang="en">Spring's <code>WebSocketConnectionManager</code> connects once when the application starts. If that fails it logs an error, and if the connection drops later it does nothing. So the project uses <code>StandardWebSocketClient</code> directly, and one virtual thread runs the state machine above as a plain loop:</p>
+  <p lang="zh-Hant">Spring 的 <code>WebSocketConnectionManager</code> 只在應用程式啟動時連一次。連線失敗只會記錄錯誤，之後斷線也不會處理。所以本專案直接使用 <code>StandardWebSocketClient</code>，由一條 virtual thread 用普通的迴圈執行上面的狀態機：</p>
+  <p class="tag"><code>quote/UpstreamClient.java</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
+<pre><code>private void keepConnected() {
+  int attempt = 0;
+  try {
+    while (true) {
+      if (connectUntilLost()) {
+        attempt = 0;
+      }
+      Duration delay = backoff(attempt++);
+      log.info("upstream reconnecting: attempt: {}, delay: {} ms", attempt, delay.toMillis());
+      Thread.sleep(delay);
     }
-  });
-}
-
-@Override
-public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-  scheduleReconnect();
-}
-
-private void scheduleReconnect() {
-  if (stopped || !reconnectPending.compareAndSet(false, true)) {
-    return;
+  } catch (InterruptedException e) {
+    log.info("upstream client stopped");
   }
-  scheduler.schedule(this::connect, Instant.now().plus(backoff(attempt.getAndIncrement())));
 }
 
-static Duration backoff(int attempt) {
-  long ceiling = Math.min(30_000, 1_000L &lt;&lt; Math.min(attempt, 5));
-  return Duration.ofMillis(ThreadLocalRandom.current().nextLong(ceiling + 1));
+private boolean connectUntilLost() throws InterruptedException {
+  UpstreamConnection connection = new UpstreamConnection(broadcaster, jsonMapper);
+  CompletableFuture&lt;WebSocketSession&gt; connecting = client.execute(connection, null, resumeUrl());
+  try {
+    WebSocketSession session = connecting.get();
+    if (!connection.awaitClosed(silenceLimit)) {
+      log.warn("upstream silent: limit: {} ms", silenceLimit.toMillis());
+      close(session, NOT_RESPONDING);
+    }
+  } catch (ExecutionException e) {
+    log.warn("upstream connect failed: cause: {}", e.getCause().toString());
+  } finally {
+    connection.abandon();
+    // 關機時若還在握手，等握手完成後再關閉。已經關閉的連線不受影響
+    connecting.thenAccept(session -&gt; close(session, CloseStatus.GOING_AWAY));
+  }
+  return connection.isStable();
 }</code></pre>
   <ul lang="en">
-    <li><code>reconnectPending</code> stops one failure from scheduling two attempts.</li>
-    <li><code>stopped</code> is set at shutdown, so a deployment does not look like an outage.</li>
-    <li>Reset <code>attempt</code> only once the connection has proved useful, for example after the first message. A server that accepts and drops at once would otherwise be retried at full speed.</li>
+    <li><strong>Why a loop and not callbacks.</strong> Scheduling the next attempt from <code>afterConnectionClosed</code> needs flags against double scheduling, and a late event from an old connection can still open a second one. A loop cannot be in two places at once. The cost is one waiting thread, which is cheap when it is virtual.</li>
+    <li><strong>Every connection gets a new handler</strong>, and <code>abandon()</code> makes the old one ignore whatever still arrives. Otherwise a frozen source that wakes up could deliver the same quote on both connections.</li>
+    <li><strong>A handshake can hang too.</strong> A frozen server still accepts TCP connections. Tomcat's client gives up after 5 seconds by default, which ends in the same <code>ExecutionException</code> as a refused connection.</li>
+    <li><strong>The gateway retries after every close code</strong>, unlike the page. Nobody is there to press Connect, and giving up would leave it without quotes until someone restarts it.</li>
+    <li><strong>Silence has the same limit as on the page</strong>: 25 seconds without a quote or heartbeat. A Java client could send its own pings, but the source already sends something every 10 seconds.</li>
   </ul>
   <ul lang="zh-Hant">
-    <li><code>reconnectPending</code> 避免一次故障排進兩次重連。</li>
-    <li><code>stopped</code> 在關機時設定，部署才不會被當成故障。</li>
-    <li>確認連線真的可用（例如收到第一則訊息）才把 <code>attempt</code> 歸零。否則遇到「接受後馬上斷線」的 server，就會全速重試。</li>
+    <li><strong>為什麼用迴圈，不用 callback。</strong>如果在 <code>afterConnectionClosed</code> 排下一次重連，就需要旗標防止重複排程，舊連線晚到的事件還是可能開出第二條連線。迴圈不可能同時停在兩個地方。代價是一條一直等待的 thread，但 virtual thread 很便宜。</li>
+    <li><strong>每次連線都用新的 handler</strong>，並用 <code>abandon()</code> 讓舊的忽略之後才到的訊息。否則凍結的 source 恢復後，同一筆報價可能從新舊兩條連線各來一次。</li>
+    <li><strong>握手也可能卡住。</strong>凍結的 server 仍然會接受 TCP 連線。Tomcat 的 client 預設 5 秒後放棄，結果和連線被拒絕一樣，都是 <code>ExecutionException</code>。</li>
+    <li><strong>不論 close code，gateway 都會重連</strong>，這點和頁面不同。沒有人在旁邊按「連線」，放棄的話，在有人重啟之前都不會再有報價。</li>
+    <li><strong>沒有訊息的上限和頁面相同</strong>：25 秒內沒有報價也沒有 heartbeat。Java client 其實可以自己送 Ping，但 source 每 10 秒本來就會送訊息。</li>
+  </ul>
+
+  <h3><span lang="en">The gateway keeps the source's numbering</span><span lang="zh-Hant">gateway 沿用 source 的編號</span></h3>
+  <p lang="en"><code>streamId</code> and <code>seq</code> pass through unchanged. After a short outage the gateway resumes with its own <code>lastSeq</code>, the missed quotes arrive, and browsers see a pause followed by consecutive numbers. If the source restarted or the gap is too large, the gateway drops its history and tells every browser to start over:</p>
+  <p lang="zh-Hant"><code>streamId</code> 和 <code>seq</code> 都原樣轉送。短暫中斷後，gateway 用自己的 <code>lastSeq</code> 接續並補回漏掉的報價，瀏覽器只會看到停頓，編號仍然連續。如果 source 重啟過，或缺口太大補不回來，gateway 就清空歷史，並通知所有瀏覽器重新開始：</p>
+  <p class="tag"><code>quote/QuoteBroadcaster.java</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
+<pre><code>synchronized void startStream(String newStreamId) {
+  streamId = newStreamId;
+  history.clear();
+  TextMessage message = toMessage(new Welcome(newStreamId, false, 0));
+  subscribers.forEach((sessionId, subscriber) -&gt; sendOrDrop(sessionId, subscriber, message));
+}</code></pre>
+
+  <h3><span lang="en">Shutting down: say goodbye before Tomcat does</span><span lang="zh-Hant">關機：要搶在 Tomcat 之前道別</span></h3>
+  <p lang="en">When Spring Boot stops, Tomcat closes the sockets first and handles the WebSocket sessions afterwards. The <code>1001</code> it then tries to send goes nowhere, and clients see <code>1006</code>, the same as a crash. <code>ContextClosedEvent</code> comes before Tomcat stops, so the broadcaster closes every session there:</p>
+  <p lang="zh-Hant">Spring Boot 停止時，Tomcat 會先關掉 socket，之後才處理 WebSocket session。這時再送 <code>1001</code> 已經送不出去，client 看到的是 <code>1006</code>，和當機沒有差別。<code>ContextClosedEvent</code> 比 Tomcat 停止更早，所以在這裡關閉所有 session：</p>
+<pre><code>@EventListener(ContextClosedEvent.class)
+void closeAll() throws InterruptedException {
+  List&lt;QuoteSubscriber&gt; leaving = List.copyOf(subscribers.values());
+  leaving.forEach(QuoteSubscriber::goAway);
+  long deadline = System.nanoTime() + SHUTDOWN_TIMEOUT.toNanos();
+  for (QuoteSubscriber subscriber : leaving) {
+    subscriber.awaitStopped(Duration.ofNanos(deadline - System.nanoTime()));
+  }
+}</code></pre>
+  <p lang="en">The echo endpoint does not do this, so its page still reports <code>1006</code> when the server stops.</p>
+  <p lang="zh-Hant">Echo endpoint 沒有做這件事，所以 server 停止時，它的頁面仍然會顯示 <code>1006</code>。</p>
+
+  <h3><span lang="en">What this does not solve</span><span lang="zh-Hant">還沒解決的問題</span></h3>
+  <ul lang="en">
+    <li><strong>A heartbeat vouches for one connection only.</strong> While the source is down, the gateway still sends heartbeats, so the page looks connected although its price is old. A real quote screen should mark such prices as stale.</li>
+    <li><strong>A restarted gateway has no history.</strong> Browsers that return to it start over from the next live quote.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><strong>Heartbeat 只能證明一段連線正常。</strong>Source 中斷時，gateway 仍會送 heartbeat，頁面看起來已連線，價格卻是舊的。真正的報價畫面應該標示這種過期價格。</li>
+    <li><strong>重啟後的 gateway 沒有歷史報價。</strong>連回來的瀏覽器只能從下一筆即時報價重新開始。</li>
   </ul>
 </section>
 
@@ -586,6 +639,10 @@ static Duration backoff(int attempt) {
   <p lang="zh-Hant">本機要先安裝 JDK 25，這個專案的 Gradle 設定不會自動下載。</p>
 <pre><code>./gradlew test
 ./gradlew bootRun      # http://localhost:8080</code></pre>
+  <p lang="en">Without a profile, one process does everything. To run the two roles, use two terminals:</p>
+  <p lang="zh-Hant">沒有指定 profile 時，一個 process 包辦所有工作。要分成兩個角色，請開兩個 terminal：</p>
+<pre><code>./gradlew bootRun --args='--spring.profiles.active=quote-source'   # :8081
+./gradlew bootRun --args='--spring.profiles.active=gateway'        # :8080</code></pre>
   <p lang="en">The start page is the echo test. <code>/quotes.html</code> shows the quote push. Open it in two tabs to see the same <code>seq</code> in both, then disconnect one for a few seconds and connect again: the page gets the quotes it missed.</p>
   <p lang="zh-Hant">首頁是 echo 測試，<code>/quotes.html</code> 是報價推送。開兩個分頁會看到相同的 <code>seq</code>。把其中一個斷線幾秒再連上，頁面會補回漏掉的報價。</p>
 
@@ -607,11 +664,13 @@ static Duration backoff(int attempt) {
       <tr><td><code>kill -STOP &lt;pid&gt;</code>, <span lang="en">echo page</span><span lang="zh-Hant">echo 頁面</span></td><td><span lang="en">Nothing. The page still says OPEN</span><span lang="zh-Hant">沒有任何反應，頁面仍顯示 OPEN</span></td><td><span lang="en">The process is frozen but TCP is alive, and this page has no heartbeat</span><span lang="zh-Hant">Process 凍結但 TCP 還活著，而這個頁面沒有 heartbeat</span></td></tr>
       <tr><td><code>kill -STOP &lt;pid&gt;</code>, <span lang="en">quotes page</span><span lang="zh-Hant">報價頁面</span></td><td><span lang="en">After about 25 seconds the page gives up and starts to reconnect. It recovers after <code>kill -CONT</code></span><span lang="zh-Hant">約 25 秒後，頁面判定連線失效並開始重連。<code>kill -CONT</code> 之後會恢復</span></td><td><span lang="en">No quote and no heartbeat arrived</span><span lang="zh-Hant">報價和 heartbeat 都沒有來</span></td></tr>
       <tr><td><span lang="en">Stop <code>bootRun</code>, wait, start it again (quotes page)</span><span lang="zh-Hant">停掉 <code>bootRun</code>，等一下再啟動（報價頁面）</span></td><td><span lang="en">The waits get longer, then the page returns by itself and reports that it cannot resume</span><span lang="zh-Hant">等待時間逐次拉長，之後自動連回，並顯示無法接續</span></td><td><span lang="en">The new process has a new <code>streamId</code> and no history</span><span lang="zh-Hant">新 process 的 <code>streamId</code> 不同，也沒有歷史報價</span></td></tr>
+      <tr><td><span lang="en">Two processes: <code>kill -STOP</code> the source for 40 seconds, then <code>kill -CONT</code></span><span lang="zh-Hant">兩個 process：用 <code>kill -STOP</code> 凍結 source 40 秒，再 <code>kill -CONT</code></span></td><td><span lang="en">Prices stop but the page stays OPEN. Then the missing quotes arrive with no gap in <code>seq</code></span><span lang="zh-Hant">價格停住，但頁面仍是 OPEN。恢復後補上報價，<code>seq</code> 沒有缺漏</span></td><td><span lang="en">The gateway noticed the silence, reconnected and resumed</span><span lang="zh-Hant">gateway 發現沒有訊息，重連後接續</span></td></tr>
+      <tr><td><span lang="en">Two processes: <code>kill</code> the source, then start it again</span><span lang="zh-Hant">兩個 process：<code>kill</code> source 後再啟動</span></td><td><span lang="en">The gateway logs <code>upstream closed: code: 1001</code>. Later the page reports that it cannot resume</span><span lang="zh-Hant">gateway 的 log 出現 <code>upstream closed: code: 1001</code>，之後頁面顯示無法接續</span></td><td><span lang="en">A normal shutdown, then a new <code>streamId</code></span><span lang="zh-Hant">正常關機，重啟後 <code>streamId</code> 不同</span></td></tr>
       <tr><td><span lang="en">Leave curl connected to <code>/ws/quotes</code></span><span lang="zh-Hant">用 curl 連上 <code>/ws/quotes</code> 後放著</span></td><td><span lang="en">After 25 to 35 seconds the server logs <code>pong timeout</code></span><span lang="zh-Hant">25 到 35 秒後，server 的 log 出現 <code>pong timeout</code></span></td><td><span lang="en">curl reads the frames but never answers a ping</span><span lang="zh-Hant">curl 會讀取 frame，但不會回 Pong</span></td></tr>
     </tbody>
   </table></div>
-  <p lang="en">Find the process with <code>lsof -ti tcp:8080 -sTCP:LISTEN</code>, and wake a frozen one with <code>kill -CONT &lt;pid&gt;</code>.</p>
-  <p lang="zh-Hant">用 <code>lsof -ti tcp:8080 -sTCP:LISTEN</code> 查 pid，用 <code>kill -CONT &lt;pid&gt;</code> 讓凍結的 process 恢復。</p>
+  <p lang="en">Find the process with <code>lsof -ti tcp:8080 -sTCP:LISTEN</code> (<code>8081</code> for the source), and wake a frozen one with <code>kill -CONT &lt;pid&gt;</code>.</p>
+  <p lang="zh-Hant">用 <code>lsof -ti tcp:8080 -sTCP:LISTEN</code> 查 pid（source 是 <code>8081</code>），用 <code>kill -CONT &lt;pid&gt;</code> 讓凍結的 process 恢復。</p>
 </section>
 
 <section id="roadmap">
@@ -623,7 +682,7 @@ static Duration backoff(int attempt) {
       <tr><td><strong>2. client to server</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Quote push, session registry, slow clients</span><span lang="zh-Hant">推送報價、管理 session、處理慢 client</span></td><td><span lang="en">Several tabs receive; a slow one is dropped without affecting the rest</span><span lang="zh-Hant">多個分頁都收到；慢 client 被踢除且不影響其他人</span></td></tr>
       <tr><td><strong>3. Heartbeat</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Ping and pong timeout, application heartbeat</span><span lang="zh-Hant">Ping / Pong 逾時、應用層 heartbeat</span></td><td><span lang="en"><code>kill -STOP</code> is noticed in time</span><span lang="zh-Hant"><code>kill -STOP</code> 能在時限內被發現</span></td></tr>
       <tr><td><strong>4. <span lang="en">Browser reconnect</span><span lang="zh-Hant">瀏覽器重連</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Backoff, close-code policy, <code>lastSeq</code></span><span lang="zh-Hant">Backoff、close code 策略、<code>lastSeq</code></span></td><td><span lang="en">Restart the gateway; the page returns by itself</span><span lang="zh-Hant">重啟 gateway，頁面自動連回</span></td></tr>
-      <tr><td>5. server to server</td><td><span lang="en">Second process, Java client, state machine, clean shutdown</span><span lang="zh-Hant">第二個 process、Java client、狀態機、正常關機</span></td><td><span lang="en">Restart or freeze the source; no <code>seq</code> is missing</span><span lang="zh-Hant">重啟或凍結 quote-source，<code>seq</code> 沒有缺漏</span></td></tr>
+      <tr><td><strong>5. server to server</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Second process, Java client, state machine, clean shutdown</span><span lang="zh-Hant">第二個 process、Java client、狀態機、正常關機</span></td><td><span lang="en">Freeze the source; no <code>seq</code> is missing. Restart it; browsers stay connected</span><span lang="zh-Hant">凍結 quote-source，<code>seq</code> 沒有缺漏；重啟它，瀏覽器不會斷線</span></td></tr>
       <tr><td>6. STOMP</td><td><span lang="en">Stages 2 and 3 again, with the framework</span><span lang="zh-Hant">用框架重做階段 2、3</span></td><td><span lang="en">The same failure tests</span><span lang="zh-Hant">跑同一組故障測試</span></td></tr>
       <tr><td>7. <span lang="en">Optional</span><span lang="zh-Hant">選修</span></td><td><span lang="en">Authentication, several gateways with Redis Pub/Sub, Nginx with <code>wss</code></span><span lang="zh-Hant">認證、多台 gateway 搭配 Redis Pub/Sub、Nginx 與 <code>wss</code></span></td><td><span lang="en">Decided per topic</span><span lang="zh-Hant">依主題另訂</span></td></tr>
     </tbody>

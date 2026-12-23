@@ -26,6 +26,14 @@ class QuoteHistory {
     entries.addLast(new Entry(seq, message));
   }
 
+  void clear() {
+    entries.clear();
+  }
+
+  Optional<Long> lastSeq() {
+    return Optional.ofNullable(entries.peekLast()).map(Entry::seq);
+  }
+
   /**
    * lastSeq 之後的所有報價。缺口超出保留範圍、無法完整補上時回傳 empty。
    */

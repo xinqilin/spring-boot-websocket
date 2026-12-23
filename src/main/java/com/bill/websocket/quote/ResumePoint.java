@@ -23,4 +23,12 @@ record ResumePoint(String streamId, long lastSeq) {
     return Optional.of(new ResumePoint(streamId, Long.parseLong(lastSeq)));
   }
 
+  /**
+   * from 的反向操作，gateway 重連 quote-source 時使用。
+   */
+  URI addTo(URI uri) {
+    return UriComponentsBuilder.fromUri(uri).queryParam("streamId", streamId).queryParam("lastSeq", lastSeq).build()
+        .toUri();
+  }
+
 }

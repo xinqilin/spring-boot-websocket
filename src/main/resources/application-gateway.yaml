@@ -1,0 +1,2 @@
+quote-source:
+  url: ws://localhost:8081/ws/quotes
