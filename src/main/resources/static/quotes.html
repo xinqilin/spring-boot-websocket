@@ -23,21 +23,38 @@
   <script>
     // server 每 10 秒送一次 heartbeat，超過 25 秒沒有任何訊息就當作斷線
     const SILENCE_LIMIT_MS = 25_000;
+    // 正常結束，或重連也只會重演的錯誤
+    const NO_RETRY = new Set([1000, 1002, 1003, 1007, 1008, 1009]);
     const STATES = ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'];
     const $ = (id) => document.getElementById(id);
     let socket = null;
+    let streamId = null;
     let lastSeq = null;
     let lastMessageAt = null;
+    let attempt = 0;
+    let retryTimer = null;
 
     function log(line) {
-      $('state').textContent = STATES[socket.readyState];
+      $('state').textContent = retryTimer === null ? STATES[socket.readyState] : 'BACKOFF';
       $('log').textContent += `${new Date().toLocaleTimeString()}  ${line}\n`;
       $('log').scrollTop = $('log').scrollHeight;
     }
 
+    function onWelcome(welcome) {
+      if (welcome.resumed) {
+        log(`接續成功，補送 ${welcome.replayed} 筆`);
+      } else {
+        if (lastSeq !== null) {
+          log(`無法接續 seq: ${lastSeq}（server 已重啟或離線太久），從最新報價開始`);
+        }
+        lastSeq = null;
+      }
+      streamId = welcome.streamId;
+    }
+
     function onQuote(quote) {
-      if (lastSeq !== null && quote.seq > lastSeq + 1) {
-        log(`漏了 ${quote.seq - lastSeq - 1} 筆: seq: ${lastSeq + 1} 到 ${quote.seq - 1}`);
+      if (lastSeq !== null && quote.seq !== lastSeq + 1) {
+        log(`順序不連續: 預期 seq: ${lastSeq + 1}, 收到 seq: ${quote.seq}`);
       }
       lastSeq = quote.seq;
       $('seq').textContent = quote.seq;
@@ -45,33 +62,46 @@
       log(`seq: ${quote.seq}, price: ${quote.price.toFixed(2)}`);
     }
 
+    function onHeartbeat() {
+      // 連線撐到 heartbeat 才算穩定，避免一連上就被斷線時不停快速重試
+      attempt = 0;
+      log('heartbeat');
+    }
+
+    const HANDLERS = { welcome: onWelcome, quote: onQuote, heartbeat: onHeartbeat };
+
     function connect() {
-      if (socket && socket.readyState <= WebSocket.OPEN) {
-        log('已有連線，先斷線再重連');
-        return;
-      }
+      clearTimeout(retryTimer);
+      retryTimer = null;
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-      socket = new WebSocket(`${scheme}://${location.host}/ws/quotes`);
-      socket.onopen = () => {
-        lastMessageAt = performance.now();
-        log('open');
-      };
+      const resume = lastSeq === null ? '' : `?${new URLSearchParams({ streamId, lastSeq })}`;
+      socket = new WebSocket(`${scheme}://${location.host}/ws/quotes${resume}`);
+      lastMessageAt = performance.now();
+      socket.onopen = () => log('open');
       socket.onmessage = (event) => {
         lastMessageAt = performance.now();
         const message = JSON.parse(event.data);
-        if (message.type === 'heartbeat') {
-          log('heartbeat');
-        } else {
-          onQuote(message);
+        HANDLERS[message.type](message);
+      };
+      socket.onclose = (event) => {
+        log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`);
+        if (!NO_RETRY.has(event.code)) {
+          scheduleReconnect();
         }
       };
-      socket.onclose = (event) =>
-        log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`);
       log('連線中');
     }
 
+    function scheduleReconnect() {
+      const ceiling = Math.min(30_000, 1_000 * 2 ** attempt);
+      const delay = Math.random() * ceiling;
+      attempt += 1;
+      retryTimer = setTimeout(connect, delay);
+      log(`第 ${attempt} 次重連: ${(delay / 1000).toFixed(1)} 秒後（上限 ${ceiling / 1000} 秒）`);
+    }
+
     function checkSilence() {
-      if (socket.readyState !== WebSocket.OPEN) {
+      if (socket.readyState > WebSocket.OPEN) {
         $('quiet').textContent = '--';
         return;
       }
@@ -79,15 +109,31 @@
       $('quiet').textContent = `${Math.floor(silence / 1000)} 秒`;
       if (silence > SILENCE_LIMIT_MS) {
         // 對方沒有回應，close 事件可能很久才會來，所以直接放掉這條連線
+        socket.onopen = null;
         socket.onmessage = null;
         socket.onclose = null;
         socket.close();
         log(`超過 ${SILENCE_LIMIT_MS / 1000} 秒沒有訊息，判定連線已失效`);
+        scheduleReconnect();
       }
     }
 
-    $('connect').addEventListener('click', connect);
-    $('disconnect').addEventListener('click', () => socket.close(1000, 'user closed'));
+    $('connect').addEventListener('click', () => {
+      if (socket.readyState <= WebSocket.OPEN) {
+        log('已有連線，先斷線再重連');
+        return;
+      }
+      attempt = 0;
+      connect();
+    });
+
+    $('disconnect').addEventListener('click', () => {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      socket.close(1000, 'user closed');
+      log('手動斷線，不會自動重連');
+    });
+
     connect();
     setInterval(checkSilence, 1_000);
   </script>

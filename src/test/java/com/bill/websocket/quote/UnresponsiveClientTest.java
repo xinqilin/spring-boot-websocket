@@ -70,6 +70,7 @@ class UnresponsiveClientTest {
 
     try (WebSocketSession healthy = connect(received); Socket slow = connectWithoutReading()) {
       await().atMost(5, TimeUnit.SECONDS).until(() -> broadcaster.subscriberCount() == 2);
+      assertThat(received.poll(5, TimeUnit.SECONDS)).contains("\"type\":\"welcome\"");
 
       long seq = 0;
       while (broadcaster.subscriberCount() == 2) {
@@ -90,6 +91,7 @@ class UnresponsiveClientTest {
 
     try (WebSocketSession healthy = connect(received); Socket silent = connectWithoutReading()) {
       await().atMost(5, TimeUnit.SECONDS).until(() -> broadcaster.subscriberCount() == 2);
+      assertThat(received.poll(5, TimeUnit.SECONDS)).contains("\"type\":\"welcome\"");
 
       beatUntil(() -> broadcaster.subscriberCount() == 1);
       assertThat(readCloseCode(silent)).isEqualTo(CloseStatus.SESSION_NOT_RELIABLE.getCode());

@@ -1,7 +1,10 @@
 package com.bill.websocket.quote;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,12 +24,25 @@ class QuoteBroadcaster {
 
   private final JsonMapper jsonMapper;
   private final Map<String, QuoteSubscriber> subscribers = new ConcurrentHashMap<>();
+  private final QuoteHistory history = new QuoteHistory();
+  private final String streamId = UUID.randomUUID().toString();
 
-  void add(WebSocketSession session) {
+  /**
+   * 和 broadcast 共用同一個 lock：補送完成並加入名單之前，不會有新報價插進來，所以不會漏收，也不會亂序。
+   */
+  synchronized void add(WebSocketSession session) {
+    Optional<List<TextMessage>> missed = ResumePoint.from(session.getUri())
+        .filter(resumePoint -> resumePoint.streamId().equals(streamId))
+        .flatMap(resumePoint -> history.after(resumePoint.lastSeq()));
+    List<TextMessage> replay = missed.orElse(List.of());
+
     QuoteSubscriber subscriber = new QuoteSubscriber(session);
-    subscriber.start();
+    subscriber.offer(toMessage(new Welcome(streamId, missed.isPresent(), replay.size())));
+    replay.forEach(subscriber::offer);
     subscribers.put(session.getId(), subscriber);
-    log.info("subscribed: id: {}, total: {}", session.getId(), subscriberCount());
+    subscriber.start();
+    log.info("subscribed: id: {}, resumed: {}, replayed: {}, total: {}", session.getId(), missed.isPresent(),
+        replay.size(), subscriberCount());
   }
 
   void remove(String sessionId) {
@@ -40,8 +56,9 @@ class QuoteBroadcaster {
   /**
    * 只能由同一條 thread 呼叫，每個 client 收到的順序才會一致。JSON 只轉一次，所有 client 共用。
    */
-  void broadcast(Quote quote) {
-    TextMessage message = new TextMessage(jsonMapper.writeValueAsString(quote));
+  synchronized void broadcast(Quote quote) {
+    TextMessage message = toMessage(quote);
+    history.add(quote.seq(), message);
     subscribers.forEach((sessionId, subscriber) -> sendOrDrop(sessionId, subscriber, message));
   }
 
@@ -74,6 +91,10 @@ class QuoteBroadcaster {
         return;
       }
     }
+  }
+
+  private TextMessage toMessage(Object payload) {
+    return new TextMessage(jsonMapper.writeValueAsString(payload));
   }
 
   int subscriberCount() {

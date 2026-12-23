@@ -17,6 +17,7 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -31,24 +32,34 @@ class QuoteWebSocketTest {
   @Test
   void should_pushConsecutiveQuotesToEveryClient_when_connected()
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
-    BlockingQueue<Quote> first = new LinkedBlockingQueue<>();
-    BlockingQueue<Quote> second = new LinkedBlockingQueue<>();
+    BlockingQueue<JsonNode> first = new LinkedBlockingQueue<>();
+    BlockingQueue<JsonNode> second = new LinkedBlockingQueue<>();
 
     try (WebSocketSession a = connect(first); WebSocketSession b = connect(second)) {
-      for (BlockingQueue<Quote> received : List.of(first, second)) {
-        Quote quote = received.poll(5, TimeUnit.SECONDS);
-        assertThat(quote).isNotNull();
-        assertThat(received.poll(5, TimeUnit.SECONDS)).extracting(Quote::seq).isEqualTo(quote.seq() + 1);
+      for (BlockingQueue<JsonNode> received : List.of(first, second)) {
+        assertThat(next(received, "welcome").get("resumed").asBoolean()).isFalse();
+        long seq = next(received, "quote").get("seq").asLong();
+        assertThat(next(received, "quote").get("seq").asLong()).isEqualTo(seq + 1);
       }
     }
   }
 
-  private WebSocketSession connect(BlockingQueue<Quote> received)
+  /** 略過其他類型，heartbeat 可能出現在任何位置。 */
+  private JsonNode next(BlockingQueue<JsonNode> received, String type) throws InterruptedException {
+    JsonNode message;
+    do {
+      message = received.poll(5, TimeUnit.SECONDS);
+      assertThat(message).as("waiting for: %s", type).isNotNull();
+    } while (!message.get("type").asString().equals(type));
+    return message;
+  }
+
+  private WebSocketSession connect(BlockingQueue<JsonNode> received)
       throws InterruptedException, ExecutionException, TimeoutException {
     TextWebSocketHandler clientHandler = new TextWebSocketHandler() {
       @Override
       protected void handleTextMessage(WebSocketSession session, TextMessage message) {
-        received.add(jsonMapper.readValue(message.getPayload(), Quote.class));
+        received.add(jsonMapper.readTree(message.getPayload()));
       }
     };
     return new StandardWebSocketClient().execute(clientHandler, "ws://localhost:{port}/ws/quotes", port)

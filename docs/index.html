@@ -107,8 +107,8 @@ svg .b{font-weight:700}
     <figcaption lang="zh-Hant">目標架構。gateway 對瀏覽器是 server，對 quote-source 是 client，一條資料流就涵蓋兩種情況。</figcaption>
   </figure>
 
-  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 to 3, the echo endpoint, the quote push and its heartbeat. Everything marked “sketch” belongs to a later stage. The Java sketches compile against Spring Framework 7.1.1 but have not been run.</p>
-  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1（echo）、階段 2（報價推送）和階段 3（heartbeat）已寫進專案。標示「草稿」的程式碼屬於後面的階段，Java 草稿已對 Spring Framework 7.1.1 編譯通過，但還沒有執行過。</p>
+  <p class="note" lang="en"><strong>What exists today:</strong> stages 1 to 4: the echo endpoint, and the quote push with heartbeat and automatic reconnect. Everything marked “sketch” belongs to a later stage. The Java sketches compile against Spring Framework 7.1.1 but have not been run.</p>
+  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>階段 1 到 4 已寫進專案：echo，以及具備 heartbeat 和自動重連的報價推送。標示「草稿」的程式碼屬於後面的階段，Java 草稿已對 Spring Framework 7.1.1 編譯通過，但還沒有執行過。</p>
 </header>
 
 <div class="page">
@@ -308,8 +308,9 @@ protected void handleTextMessage(WebSocketSession session, TextMessage message) 
     <figcaption lang="zh-Hant">廣播端只把訊息放進 queue，永遠不用等任何 client。Client C 停止讀取，A 和 B 完全不受影響。</figcaption>
   </figure>
   <p class="tag"><code>quote/QuoteBroadcaster.java</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
-<pre><code>void broadcast(Quote quote) {
-  TextMessage message = new TextMessage(jsonMapper.writeValueAsString(quote));
+<pre><code>synchronized void broadcast(Quote quote) {
+  TextMessage message = toMessage(quote);
+  history.add(quote.seq(), message);
   subscribers.forEach((sessionId, subscriber) -&gt; sendOrDrop(sessionId, subscriber, message));
 }
 
@@ -330,24 +331,24 @@ private void sendOrDrop(String sessionId, QuoteSubscriber subscriber, WebSocketM
     <li><strong>Order is fixed.</strong> One thread fills the queues and one thread empties each of them, so every client sees the same sequence.</li>
     <li><strong>JSON is written once.</strong> All queues share the same <code>TextMessage</code>.</li>
     <li><strong>Dropping a client is an interrupt.</strong> <code>remove</code> interrupts the writer and returns at once. If the writer is stuck in a send, Tomcat gives up and closes the connection. The close frame usually cannot get through either, so expect <code>1006</code>.</li>
-    <li><strong>There are two limits.</strong> The queue holds 64 messages. At one quote per second, Tomcat's 20-second limit on a stuck send is reached first; at higher rates the queue fills first.</li>
+    <li><strong>There are two limits.</strong> The queue holds 164 messages: 100 for a replay after a reconnect, and 64 for live ones. At one quote per second, Tomcat's 20-second limit on a stuck send is reached first; at higher rates the queue fills first.</li>
   </ul>
   <ul lang="zh-Hant">
     <li><strong>順序固定。</strong>只有一條 thread 放進 queue，每個 queue 也只有一條 thread 取出，所以每個 client 看到的順序都一樣。</li>
     <li><strong>JSON 只轉一次。</strong>所有 queue 共用同一個 <code>TextMessage</code>。</li>
     <li><strong>踢除就是一次 interrupt。</strong><code>remove</code> 對 writer 發出 interrupt 後立刻返回。Writer 若正卡在送出，Tomcat 會放棄並關閉連線。這時 close frame 通常也送不出去，所以會看到 <code>1006</code>。</li>
-    <li><strong>上限有兩道。</strong>Queue 最多放 64 則。以每秒一筆來說，會先碰到 Tomcat 單次送出 20 秒的上限；頻率更高時則是 queue 先滿。</li>
+    <li><strong>上限有兩道。</strong>Queue 最多放 164 則：100 則留給重連後的補送，64 則給即時訊息。以每秒一筆來說，會先碰到 Tomcat 單次送出 20 秒的上限；頻率更高時則是 queue 先滿。</li>
   </ul>
   <h3><span lang="en">Why not the alternatives</span><span lang="zh-Hant">為什麼不用其他做法</span></h3>
   <ul lang="en">
     <li><code>ConcurrentWebSocketSessionDecorator</code> makes concurrent sends safe, but the thread that is sending still blocks. You would need a thread per client anyway. It fits when many threads write to the same session.</li>
     <li>One task per message is simple, but tasks for the same client can overtake each other.</li>
-    <li>Dropping old quotes and keeping only the latest suits a plain price display. Here every <code>seq</code> matters, so a slow client is disconnected and catches up after it reconnects (stage 4).</li>
+    <li>Dropping old quotes and keeping only the latest suits a plain price display. Here every <code>seq</code> matters, so a slow client is disconnected and catches up after it reconnects.</li>
   </ul>
   <ul lang="zh-Hant">
     <li><code>ConcurrentWebSocketSessionDecorator</code> 能讓並發送出變安全，但正在送的 thread 還是會卡住，結果仍然需要每個 client 一條 thread。它適合多條 thread 寫同一個 session 的情況。</li>
     <li>每則訊息開一個任務很簡單，但同一個 client 的任務可能互相超車。</li>
-    <li>丟掉舊報價、只留最新一筆，適合單純顯示價格。這裡每個 <code>seq</code> 都重要，所以選擇斷線，讓 client 重連後再補（階段 4）。</li>
+    <li>丟掉舊報價、只留最新一筆，適合單純顯示價格。這裡每個 <code>seq</code> 都重要，所以選擇斷線，讓 client 重連後再補。</li>
   </ul>
   <p lang="en"><code>UnresponsiveClientTest</code> proves it with a raw socket that never reads: the server drops that client, and the healthy one still receives every quote.</p>
   <p lang="zh-Hant"><code>UnresponsiveClientTest</code> 用一個完全不讀取的 raw socket 驗證：server 會踢除它，而正常的 client 一筆都沒漏。</p>
@@ -416,17 +417,19 @@ private void sendOrDrop(String sessionId, QuoteSubscriber subscriber, WebSocketM
 $('quiet').textContent = `${Math.floor(silence / 1000)} 秒`;
 if (silence &gt; SILENCE_LIMIT_MS) {
   // 對方沒有回應，close 事件可能很久才會來，所以直接放掉這條連線
+  socket.onopen = null;
   socket.onmessage = null;
   socket.onclose = null;
   socket.close();
   log(`超過 ${SILENCE_LIMIT_MS / 1000} 秒沒有訊息，判定連線已失效`);
+  scheduleReconnect();
 }</code></pre>
-  <p lang="en">Compare elapsed time instead of counting ticks, because browsers slow down timers in background tabs. For now the page only reports the failure; reconnecting by itself is stage 4.</p>
-  <p lang="zh-Hant">要比較經過的時間，不要數 timer 次數，因為瀏覽器會放慢背景分頁的 timer。目前頁面只會回報失效，自動重連是階段 4 的內容。</p>
+  <p lang="en">Compare elapsed time instead of counting ticks, because browsers slow down timers in background tabs. The same check covers a connection that never finishes its handshake, because a frozen server still accepts TCP connections.</p>
+  <p lang="zh-Hant">要比較經過的時間，不要數 timer 次數，因為瀏覽器會放慢背景分頁的 timer。同一個檢查也涵蓋「一直握手不完」的連線，因為凍結的 server 仍然會接受 TCP 連線。</p>
 </section>
 
 <section id="reconnect">
-  <h2><span lang="en">Reconnecting is a small state machine</span><span lang="zh-Hant">重連是一個小型狀態機</span></h2>
+  <h2><span lang="en">Stage 4: reconnecting is a small state machine</span><span lang="zh-Hant">階段 4：重連是一個小型狀態機</span></h2>
   <figure>
     <div class="wide">
       <svg viewBox="0 0 780 280" role="img" aria-label="States: connecting, connected, backoff and stopped, with the events that move between them.">
@@ -446,7 +449,76 @@ if (silence &gt; SILENCE_LIMIT_MS) {
   <p lang="zh-Hant">Server 重啟後，如果所有 client 在同一秒回來，它會再倒一次。RFC 6455 要求 client 第一次重連就要隨機延遲，之後逐次拉長。這裡的延遲是 0 到上限之間的隨機值，上限每次加倍，最多 30 秒：</p>
   <figure><div class="bars" id="bars" role="img" aria-label="Delay ceilings by attempt: 1, 2, 4, 8, 16, then 30 seconds"></div></figure>
 
-  <h3><span lang="en">In Java, you write it yourself</span><span lang="zh-Hant">在 Java 端要自己寫</span></h3>
+  <h3><span lang="en">The browser side</span><span lang="zh-Hant">瀏覽器端</span></h3>
+  <p class="tag"><code>static/quotes.html</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
+<pre><code>socket.onclose = (event) =&gt; {
+  log(`close: code: ${event.code}, reason: ${event.reason || '(無)'}, wasClean: ${event.wasClean}`);
+  if (!NO_RETRY.has(event.code)) {
+    scheduleReconnect();
+  }
+};
+
+function scheduleReconnect() {
+  const ceiling = Math.min(30_000, 1_000 * 2 ** attempt);
+  const delay = Math.random() * ceiling;
+  attempt += 1;
+  retryTimer = setTimeout(connect, delay);
+  log(`第 ${attempt} 次重連: ${(delay / 1000).toFixed(1)} 秒後（上限 ${ceiling / 1000} 秒）`);
+}</code></pre>
+  <ul lang="en">
+    <li><strong>The attempt counter resets on a heartbeat</strong>, not on <code>open</code>. A server that accepts and drops at once would otherwise be retried at full speed.</li>
+    <li><strong>A failed handshake also ends in <code>onclose</code></strong> with <code>1006</code>, so one handler covers a lost connection and a server that is not back yet.</li>
+    <li><strong>A silent connection is abandoned.</strong> The page removes its handlers first, so a late close event cannot start a second retry.</li>
+    <li><strong>Pressing Disconnect cancels the pending retry.</strong> The user's choice wins over automation.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><strong>收到 heartbeat 才把次數歸零</strong>，而不是在 <code>open</code> 時。否則遇到「接受後馬上斷線」的 server，就會全速重試。</li>
+    <li><strong>握手失敗也會走到 <code>onclose</code></strong>，代碼是 <code>1006</code>。所以斷線和 server 還沒回來，用同一個 handler 就能處理。</li>
+    <li><strong>沒有回應的連線直接放掉。</strong>頁面會先移除 handler，晚到的 close 事件才不會觸發第二次重連。</li>
+    <li><strong>按「斷線」會取消等待中的重連。</strong>使用者的選擇優先於自動行為。</li>
+  </ul>
+
+  <h3><span lang="en">A new connection has a gap to fill</span><span lang="zh-Hant">連回來之後還要補資料</span></h3>
+  <p lang="en">WebSocket does not redeliver anything. Each quote carries an increasing <code>seq</code>, and the server keeps the last 100. When the page reconnects, it says in the URL where it stopped, and the server replays the rest:</p>
+  <p lang="zh-Hant">WebSocket 不會補送任何訊息。每筆報價都帶遞增的 <code>seq</code>，server 保留最近 100 筆。頁面重連時在網址說明上次收到哪裡，server 就補送後面的：</p>
+<pre><code>GET /ws/quotes?streamId=fbc4e66b-f498-4ee4-a418-4e6ad022ba74&amp;lastSeq=103
+
+{"type":"welcome","streamId":"fbc4e66b-f498-4ee4-a418-4e6ad022ba74","resumed":true,"replayed":3}</code></pre>
+  <figure>
+    <div class="wide"><div class="seq">
+      <div><b>101</b><span lang="en">received</span><span lang="zh-Hant">已收到</span></div><div><b>102</b><span lang="en">received</span><span lang="zh-Hant">已收到</span></div><div><b>103</b>lastSeq</div>
+      <div class="miss"><b>104</b><span lang="en">replayed</span><span lang="zh-Hant">補送</span></div><div class="miss"><b>105</b><span lang="en">replayed</span><span lang="zh-Hant">補送</span></div><div class="miss"><b>106</b><span lang="en">replayed</span><span lang="zh-Hant">補送</span></div>
+      <div><b>107</b><span lang="en">live</span><span lang="zh-Hant">即時</span></div>
+    </div></div>
+    <figcaption lang="en">Quotes 104 to 106 were broadcast while the client was away.</figcaption>
+    <figcaption lang="zh-Hant">104 到 106 是斷線期間廣播的報價。</figcaption>
+  </figure>
+  <p class="tag"><code>quote/QuoteBroadcaster.java</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
+<pre><code>synchronized void add(WebSocketSession session) {
+  Optional&lt;List&lt;TextMessage&gt;&gt; missed = ResumePoint.from(session.getUri())
+      .filter(resumePoint -&gt; resumePoint.streamId().equals(streamId))
+      .flatMap(resumePoint -&gt; history.after(resumePoint.lastSeq()));
+  List&lt;TextMessage&gt; replay = missed.orElse(List.of());
+
+  QuoteSubscriber subscriber = new QuoteSubscriber(session);
+  subscriber.offer(toMessage(new Welcome(streamId, missed.isPresent(), replay.size())));
+  replay.forEach(subscriber::offer);
+  subscribers.put(session.getId(), subscriber);
+  subscriber.start();</code></pre>
+  <ul lang="en">
+    <li><strong><code>add</code> and <code>broadcast</code> share one lock.</strong> Without it, a quote could slip in after the history was read and before the client joined the list, and nobody would ever send it. The lock is held only while messages go into queues, never during a send.</li>
+    <li><strong><code>streamId</code> is new on every server start.</strong> <code>seq</code> starts at 1 again after a restart. Comparing <code>seq</code> alone, a client that stopped at 103 would treat the next hundred quotes as old.</li>
+    <li><strong>When the gap cannot be filled, the server says so.</strong> After a restart, or more than 100 missed quotes, <code>resumed</code> is <code>false</code> and the page starts from the next live quote. A visible gap is better than a silent one.</li>
+    <li><strong>The position is in the URL</strong>, because the browser cannot set headers. A separate subscribe message would also work, but adds a state in between: connected, not yet subscribed.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><strong><code>add</code> 和 <code>broadcast</code> 共用一個 lock。</strong>沒有 lock 的話，新報價可能剛好落在「讀完歷史」和「加入名單」之間，這一筆就永遠不會有人送。Lock 只在放進 queue 時持有，不包含實際送出。</li>
+    <li><strong><code>streamId</code> 每次啟動都不同。</strong>重啟後 <code>seq</code> 會從 1 開始。如果只比 <code>seq</code>，停在 103 的 client 會把接下來一百多筆都當成舊資料。</li>
+    <li><strong>補不了就明講。</strong>Server 重啟過，或漏掉超過 100 筆時，<code>resumed</code> 是 <code>false</code>，頁面從下一筆即時報價開始。看得見的缺口比默默漏掉好。</li>
+    <li><strong>位置放在網址</strong>，因為瀏覽器不能設定 header。另外送一則訂閱訊息也可以，但會多出「已連線、還沒訂閱」的中間狀態。</li>
+  </ul>
+
+  <h3><span lang="en">Next, stage 5: the same thing in Java</span><span lang="zh-Hant">接下來的階段 5：在 Java 端做同樣的事</span></h3>
   <p lang="en"><code>WebSocketConnectionManager</code> opens one connection when the application starts. If that fails it logs an error, and if the connection drops later it does nothing. The project uses <code>StandardWebSocketClient</code> directly:</p>
   <p lang="zh-Hant"><code>WebSocketConnectionManager</code> 只在應用程式啟動時連一次。連線失敗只會記錄錯誤，之後斷線也不會處理。所以本專案直接使用 <code>StandardWebSocketClient</code>：</p>
   <p class="tag"><span lang="en">Sketch</span><span lang="zh-Hant">草稿</span></p>
@@ -488,60 +560,6 @@ static Duration backoff(int attempt) {
     <li><code>stopped</code> 在關機時設定，部署才不會被當成故障。</li>
     <li>確認連線真的可用（例如收到第一則訊息）才把 <code>attempt</code> 歸零。否則遇到「接受後馬上斷線」的 server，就會全速重試。</li>
   </ul>
-
-  <h3><span lang="en">In the browser</span><span lang="zh-Hant">在瀏覽器端</span></h3>
-  <p class="tag"><span lang="en">Sketch</span><span lang="zh-Hant">草稿</span></p>
-<pre><code id="js-sketch">const NO_RETRY = new Set([1000, 1002, 1003, 1007, 1008, 1009]);
-let socket, lastMessageAt, lastSeq = 0, attempt = 0;
-
-function connect() {
-  const ws = socket = new WebSocket(url);
-  ws.onopen = () =&gt; {
-    lastMessageAt = performance.now();
-    ws.send(JSON.stringify({ type: 'subscribe', lastSeq }));
-  };
-  ws.onmessage = ({ data }) =&gt; {
-    lastMessageAt = performance.now();
-    attempt = 0;
-    const message = JSON.parse(data);
-    if (message.type !== 'quote' || message.seq &lt;= lastSeq) return;
-    lastSeq = message.seq;
-    render(message);
-  };
-  ws.onclose = ({ code }) =&gt; {
-    if (!NO_RETRY.has(code)) scheduleReconnect();
-  };
-}
-
-function scheduleReconnect() {
-  const ceiling = Math.min(30_000, 1_000 * 2 ** attempt++);
-  setTimeout(connect, Math.random() * ceiling);
-}
-
-setInterval(() =&gt; {
-  if (socket.readyState !== WebSocket.OPEN) return;
-  if (performance.now() - lastMessageAt &lt; 25_000) return;
-  socket.onclose = null;
-  socket.close();
-  scheduleReconnect();
-}, 5_000);</code></pre>
-  <p lang="en">On a timeout the page drops <code>onclose</code> and reconnects at once. A frozen server never answers the close frame, so waiting for that event could take a long time.</p>
-  <p lang="zh-Hant">逾時後，頁面會移除 <code>onclose</code> 並直接安排重連。凍結的 server 不會回覆 close frame，等那個事件可能要等很久。</p>
-
-  <h3><span lang="en">A new connection has a gap to fill</span><span lang="zh-Hant">連回來之後還要補資料</span></h3>
-  <p lang="en">WebSocket does not redeliver anything. Each quote carries an increasing <code>seq</code>, the client sends its <code>lastSeq</code> when it subscribes, and the server replays what came after from a short in-memory buffer.</p>
-  <p lang="zh-Hant">WebSocket 不會補送任何訊息。每筆報價都帶遞增的 <code>seq</code>，client 訂閱時附上 <code>lastSeq</code>，server 再從記憶體中的短期 buffer 補送之後的資料。</p>
-  <figure>
-    <div class="wide"><div class="seq">
-      <div><b>101</b><span lang="en">received</span><span lang="zh-Hant">已收到</span></div><div><b>102</b><span lang="en">received</span><span lang="zh-Hant">已收到</span></div><div><b>103</b>lastSeq</div>
-      <div class="miss"><b>104</b><span lang="en">replayed</span><span lang="zh-Hant">補送</span></div><div class="miss"><b>105</b><span lang="en">replayed</span><span lang="zh-Hant">補送</span></div><div class="miss"><b>106</b><span lang="en">replayed</span><span lang="zh-Hant">補送</span></div>
-      <div><b>107</b><span lang="en">live</span><span lang="zh-Hant">即時</span></div>
-    </div></div>
-    <figcaption lang="en">Quotes 104 to 106 were sent while the client was away. If the gap is older than the buffer, the server sends a full snapshot instead.</figcaption>
-    <figcaption lang="zh-Hant">104 到 106 是斷線期間送出的報價。如果缺口超出 buffer 範圍，server 就改送完整 snapshot。</figcaption>
-  </figure>
-  <p lang="en">Replay and live data can overlap, so the client ignores any <code>seq</code> it has already seen.</p>
-  <p lang="zh-Hant">補送和即時資料可能重疊，所以 client 要忽略已經看過的 <code>seq</code>。</p>
 </section>
 
 <section id="stomp">
@@ -568,8 +586,8 @@ setInterval(() =&gt; {
   <p lang="zh-Hant">本機要先安裝 JDK 25，這個專案的 Gradle 設定不會自動下載。</p>
 <pre><code>./gradlew test
 ./gradlew bootRun      # http://localhost:8080</code></pre>
-  <p lang="en">The start page is the echo test. <code>/quotes.html</code> shows the quote push. Open it in two tabs to see the same <code>seq</code> in both, then disconnect one for a few seconds and connect again: the page reports which quotes it missed.</p>
-  <p lang="zh-Hant">首頁是 echo 測試，<code>/quotes.html</code> 是報價推送。開兩個分頁會看到相同的 <code>seq</code>。把其中一個斷線幾秒再連上，頁面會列出漏掉哪幾筆。</p>
+  <p lang="en">The start page is the echo test. <code>/quotes.html</code> shows the quote push. Open it in two tabs to see the same <code>seq</code> in both, then disconnect one for a few seconds and connect again: the page gets the quotes it missed.</p>
+  <p lang="zh-Hant">首頁是 echo 測試，<code>/quotes.html</code> 是報價推送。開兩個分頁會看到相同的 <code>seq</code>。把其中一個斷線幾秒再連上，頁面會補回漏掉的報價。</p>
 
   <h3><span lang="en">See the raw handshake</span><span lang="zh-Hant">看原始的握手</span></h3>
 <pre><code>curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
@@ -587,7 +605,8 @@ setInterval(() =&gt; {
       <tr><td><span lang="en">Press Disconnect (斷線) on the page</span><span lang="zh-Hant">按頁面上的「斷線」</span></td><td><code>1000</code>, <code>wasClean: true</code></td><td><span lang="en">Both sides exchanged close frames</span><span lang="zh-Hant">雙方互送了 close frame</span></td></tr>
       <tr><td><code>kill -9 &lt;pid&gt;</code></td><td><code>1006</code>, <code>wasClean: false</code></td><td><span lang="en">TCP closed with no close frame</span><span lang="zh-Hant">TCP 關閉，但沒有 close frame</span></td></tr>
       <tr><td><code>kill -STOP &lt;pid&gt;</code>, <span lang="en">echo page</span><span lang="zh-Hant">echo 頁面</span></td><td><span lang="en">Nothing. The page still says OPEN</span><span lang="zh-Hant">沒有任何反應，頁面仍顯示 OPEN</span></td><td><span lang="en">The process is frozen but TCP is alive, and this page has no heartbeat</span><span lang="zh-Hant">Process 凍結但 TCP 還活著，而這個頁面沒有 heartbeat</span></td></tr>
-      <tr><td><code>kill -STOP &lt;pid&gt;</code>, <span lang="en">quotes page</span><span lang="zh-Hant">報價頁面</span></td><td><span lang="en">After about 25 seconds the page gives up on the connection</span><span lang="zh-Hant">約 25 秒後，頁面判定連線已失效</span></td><td><span lang="en">No quote and no heartbeat arrived</span><span lang="zh-Hant">報價和 heartbeat 都沒有來</span></td></tr>
+      <tr><td><code>kill -STOP &lt;pid&gt;</code>, <span lang="en">quotes page</span><span lang="zh-Hant">報價頁面</span></td><td><span lang="en">After about 25 seconds the page gives up and starts to reconnect. It recovers after <code>kill -CONT</code></span><span lang="zh-Hant">約 25 秒後，頁面判定連線失效並開始重連。<code>kill -CONT</code> 之後會恢復</span></td><td><span lang="en">No quote and no heartbeat arrived</span><span lang="zh-Hant">報價和 heartbeat 都沒有來</span></td></tr>
+      <tr><td><span lang="en">Stop <code>bootRun</code>, wait, start it again (quotes page)</span><span lang="zh-Hant">停掉 <code>bootRun</code>，等一下再啟動（報價頁面）</span></td><td><span lang="en">The waits get longer, then the page returns by itself and reports that it cannot resume</span><span lang="zh-Hant">等待時間逐次拉長，之後自動連回，並顯示無法接續</span></td><td><span lang="en">The new process has a new <code>streamId</code> and no history</span><span lang="zh-Hant">新 process 的 <code>streamId</code> 不同，也沒有歷史報價</span></td></tr>
       <tr><td><span lang="en">Leave curl connected to <code>/ws/quotes</code></span><span lang="zh-Hant">用 curl 連上 <code>/ws/quotes</code> 後放著</span></td><td><span lang="en">After 25 to 35 seconds the server logs <code>pong timeout</code></span><span lang="zh-Hant">25 到 35 秒後，server 的 log 出現 <code>pong timeout</code></span></td><td><span lang="en">curl reads the frames but never answers a ping</span><span lang="zh-Hant">curl 會讀取 frame，但不會回 Pong</span></td></tr>
     </tbody>
   </table></div>
@@ -603,7 +622,7 @@ setInterval(() =&gt; {
       <tr><td><strong>1. <span lang="en">Handshake</span><span lang="zh-Hant">握手</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Echo endpoint, test page</span><span lang="zh-Hant">Echo endpoint、測試頁</span></td><td><span lang="en">curl shows 101, DevTools shows frames</span><span lang="zh-Hant">curl 看到 101，DevTools 看到 frame</span></td></tr>
       <tr><td><strong>2. client to server</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Quote push, session registry, slow clients</span><span lang="zh-Hant">推送報價、管理 session、處理慢 client</span></td><td><span lang="en">Several tabs receive; a slow one is dropped without affecting the rest</span><span lang="zh-Hant">多個分頁都收到；慢 client 被踢除且不影響其他人</span></td></tr>
       <tr><td><strong>3. Heartbeat</strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Ping and pong timeout, application heartbeat</span><span lang="zh-Hant">Ping / Pong 逾時、應用層 heartbeat</span></td><td><span lang="en"><code>kill -STOP</code> is noticed in time</span><span lang="zh-Hant"><code>kill -STOP</code> 能在時限內被發現</span></td></tr>
-      <tr><td>4. <span lang="en">Browser reconnect</span><span lang="zh-Hant">瀏覽器重連</span></td><td><span lang="en">Backoff, close-code policy, <code>lastSeq</code></span><span lang="zh-Hant">Backoff、close code 策略、<code>lastSeq</code></span></td><td><span lang="en">Restart the gateway; the page returns by itself</span><span lang="zh-Hant">重啟 gateway，頁面自動連回</span></td></tr>
+      <tr><td><strong>4. <span lang="en">Browser reconnect</span><span lang="zh-Hant">瀏覽器重連</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Backoff, close-code policy, <code>lastSeq</code></span><span lang="zh-Hant">Backoff、close code 策略、<code>lastSeq</code></span></td><td><span lang="en">Restart the gateway; the page returns by itself</span><span lang="zh-Hant">重啟 gateway，頁面自動連回</span></td></tr>
       <tr><td>5. server to server</td><td><span lang="en">Second process, Java client, state machine, clean shutdown</span><span lang="zh-Hant">第二個 process、Java client、狀態機、正常關機</span></td><td><span lang="en">Restart or freeze the source; no <code>seq</code> is missing</span><span lang="zh-Hant">重啟或凍結 quote-source，<code>seq</code> 沒有缺漏</span></td></tr>
       <tr><td>6. STOMP</td><td><span lang="en">Stages 2 and 3 again, with the framework</span><span lang="zh-Hant">用框架重做階段 2、3</span></td><td><span lang="en">The same failure tests</span><span lang="zh-Hant">跑同一組故障測試</span></td></tr>
       <tr><td>7. <span lang="en">Optional</span><span lang="zh-Hant">選修</span></td><td><span lang="en">Authentication, several gateways with Redis Pub/Sub, Nginx with <code>wss</code></span><span lang="zh-Hant">認證、多台 gateway 搭配 Redis Pub/Sub、Nginx 與 <code>wss</code></span></td><td><span lang="en">Decided per topic</span><span lang="zh-Hant">依主題另訂</span></td></tr>

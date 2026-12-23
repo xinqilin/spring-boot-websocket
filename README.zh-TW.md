@@ -52,7 +52,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 - [x] 1. 握手與 echo
 - [x] 2. Client to server：推送、管理 session、處理慢 client
 - [x] 3. Heartbeat：Ping / Pong 逾時與應用層 heartbeat
-- [ ] 4. 瀏覽器重連：backoff、close code、用 `lastSeq` 補資料
+- [x] 4. 瀏覽器重連：backoff、close code、用 `lastSeq` 補資料
 - [ ] 5. Server to server：Java client、重連狀態機、正常關機
 - [ ] 6. 用 STOMP 重做同樣功能，比較差異
 - [ ] 7. 選修：認證、多台 gateway、Nginx 與 `wss`
@@ -62,7 +62,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 | 路徑 | 內容 |
 |---|---|
 | `src/main/java/com/bill/websocket/echo` | 階段 1 的 handler 與設定 |
-| `src/main/java/com/bill/websocket/quote` | 階段 2、3：報價推送（每個 client 一個 queue 和一條 writer thread）與 heartbeat |
+| `src/main/java/com/bill/websocket/quote` | 階段 2 到 4：報價推送（每個 client 一個 queue 和一條 writer thread）、heartbeat、重連後補送 |
 | `src/main/resources/static` | 測試頁，原生 JavaScript |
 | `src/test/java/com/bill/websocket` | 透過真實連線執行的整合測試 |
 | `docs` | 說明文件 |

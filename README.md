@@ -52,7 +52,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 - [x] 1. Handshake and echo
 - [x] 2. Client to server: push, session registry, slow clients
 - [x] 3. Heartbeat: ping/pong timeout and an application-level heartbeat
-- [ ] 4. Browser reconnect: backoff, close codes, filling gaps with `lastSeq`
+- [x] 4. Browser reconnect: backoff, close codes, filling gaps with `lastSeq`
 - [ ] 5. Server to server: Java client, reconnect state machine, clean shutdown
 - [ ] 6. The same features with STOMP, for comparison
 - [ ] 7. Optional: authentication, several gateways, Nginx with `wss`
@@ -62,7 +62,7 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
 | Path | Content |
 |---|---|
 | `src/main/java/com/bill/websocket/echo` | Stage 1 handler and its configuration |
-| `src/main/java/com/bill/websocket/quote` | Stages 2 and 3: quote push with one queue and one writer thread per client, and heartbeat |
+| `src/main/java/com/bill/websocket/quote` | Stages 2 to 4: quote push with one queue and one writer thread per client, heartbeat, and replay after a reconnect |
 | `src/main/resources/static` | Test pages, plain JavaScript |
 | `src/test/java/com/bill/websocket` | Integration tests over real connections |
 | `docs` | The guide |

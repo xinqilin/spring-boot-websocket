@@ -15,7 +15,8 @@ import org.springframework.web.socket.WebSocketSession;
 @Slf4j
 class QuoteSubscriber {
 
-  private static final int QUEUE_CAPACITY = 64;
+  /** 要放得下重連時一次補送的全部報價，另外留 64 則的空間給即時訊息。 */
+  private static final int QUEUE_CAPACITY = QuoteHistory.CAPACITY + 64;
   private static final CloseStatus NOT_RESPONDING =
       CloseStatus.SESSION_NOT_RELIABLE.withReason("client not responding");
 
