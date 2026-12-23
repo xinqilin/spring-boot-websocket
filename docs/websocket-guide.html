@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot WebSocket guide</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#14171a,#e8eaed);--muted:light-dark(#59626d,#a5aeb8);--line:light-dark(#dce0e5,#2b323b);--soft:light-dark(#f4f6f8,#171c23);--c2s:light-dark(#0a55ee,#80abff);--s2s:light-dark(#cf2a20,#ff8478)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+html[data-lang=zh] body [lang=en],html[data-lang=en] body [lang=zh-Hant]{display:none}
+.top{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px max(4vw,16px);background:var(--bg);border-bottom:1px solid var(--line)}
+.top strong{font-size:15px}
+.lang{display:flex;gap:4px}
+.lang button{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:none;color:inherit;font:inherit;font-size:14px;cursor:pointer}
+.lang button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--c2s);outline-offset:2px}
+header,.page{max-width:1160px;margin:auto;padding-inline:max(4vw,16px)}
+header{padding-block:40px 8px}
+h1{margin:0 0 12px;font-size:clamp(32px,5vw,48px);line-height:1.1;letter-spacing:-.02em}
+h2{margin:0 0 12px;font-size:clamp(24px,3vw,30px);line-height:1.25}
+h3{margin:32px 0 8px;font-size:18px;line-height:1.4}
+.lead{max-width:44em;margin:0 0 8px;font-size:19px;line-height:1.6}
+.note{max-width:48em;margin:16px 0;padding:12px 16px;background:var(--soft);border-radius:8px;font-size:15px}
+.page{display:grid;grid-template-columns:200px minmax(0,1fr);gap:56px;padding-bottom:80px}
+nav{position:sticky;top:72px;align-self:start;padding-top:32px;font-size:14px}
+nav a{display:block;padding:5px 0;color:var(--muted);text-decoration:none}
+nav a:hover{color:var(--ink);text-decoration:underline}
+section{padding-block:32px;border-bottom:1px solid var(--line)}
+section:last-child{border:0}
+p,li{max-width:46em}
+p{margin:0 0 14px}
+ul,ol{margin:0 0 14px;padding-left:1.4em}
+li{margin-bottom:6px}
+a{color:var(--c2s)}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+code{font-size:.89em;overflow-wrap:anywhere}
+pre{margin:0 0 16px;padding:14px 16px;background:var(--soft);border-radius:8px;font-size:13.5px;line-height:1.6;overflow-x:auto}
+pre code{font-size:inherit;overflow-wrap:normal}
+.tag{margin:16px 0 6px;font-size:14px;color:var(--muted)}
+.wide{margin:0 0 16px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.5}
+th,td{padding:9px 14px 9px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:14px;color:var(--muted);font-weight:600}
+figure{margin:20px 0 24px}
+figure .wide{margin:0}
+figure svg{display:block;width:100%;min-width:640px;height:auto}
+figcaption{max-width:48em;margin-top:8px;font-size:14px;color:var(--muted)}
+svg text{font:13px system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;fill:currentColor}
+svg .b{font-weight:700}
+.c2s{color:var(--c2s)}.s2s{color:var(--s2s)}
+.frame{display:grid;grid-template-columns:.7fr .7fr 1.1fr .9fr 1.8fr 1.7fr 2.6fr;min-width:680px;border:1px solid var(--ink);border-radius:6px;font-size:13px;line-height:1.4}
+.frame div{padding:10px 8px;border-left:1px solid var(--line);text-align:center}
+.frame div:first-child{border:0}
+.frame b{display:block;font-size:14px}
+.bars{display:grid;grid-template-columns:5.5em minmax(0,1fr) 5em;gap:8px 12px;align-items:center;max-width:640px;font-size:14px}
+.bars i{display:block;height:18px;background:var(--s2s);border-radius:3px}
+.seq{display:flex;gap:4px;min-width:560px}
+.seq div{flex:1;padding:10px 4px;border-radius:6px;background:var(--soft);text-align:center;font-size:13px;line-height:1.4}
+.seq b{display:block;font-size:17px}
+.seq .miss{background:none;box-shadow:inset 0 0 0 2px var(--s2s)}
+@media(max-width:860px){.page{display:block}nav{position:static;display:flex;gap:18px;overflow-x:auto;padding-top:16px}nav a{flex:none}}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <strong>spring-boot-websocket</strong>
+  <div class="lang" role="group" aria-label="Language">
+    <button id="lang-zh" type="button" aria-pressed="true">繁體中文</button>
+    <button id="lang-en" type="button" aria-pressed="false">English</button>
+  </div>
+</div>
+
+<header>
+  <h1><span lang="en">WebSocket in Spring Boot</span><span lang="zh-Hant">Spring Boot 的 WebSocket</span></h1>
+  <p class="lead" lang="en">Client-to-server and server-to-server connections use the same protocol. What differs is who has to reconnect, who can send pings, and how you authenticate.</p>
+  <p class="lead" lang="zh-Hant">Client to server 和 server to server 用的是同一個協定。差別在於誰負責重連、誰能送 Ping，以及怎麼認證。</p>
+
+  <figure>
+    <div class="wide">
+      <svg viewBox="0 0 1000 250" role="img" aria-label="Several browser tabs connect to one gateway; the gateway holds one connection to the quote source.">
+        <g fill="none" stroke-width="10" stroke-linejoin="round">
+          <path stroke="var(--c2s)" d="M120 45H300L380 125H510M120 125H510M120 205H300L380 125"/>
+          <path stroke="var(--s2s)" d="M530 125H880"/>
+        </g>
+        <g fill="var(--bg)" stroke="currentColor" stroke-width="5">
+          <circle cx="120" cy="45" r="13"/><circle cx="120" cy="125" r="13"/><circle cx="120" cy="205" r="13"/>
+          <circle cx="520" cy="125" r="22"/><circle cx="880" cy="125" r="22"/>
+        </g>
+        <g text-anchor="end">
+          <text x="94" y="50" lang="en">Tab A</text><text x="94" y="130" lang="en">Tab B</text><text x="94" y="210" lang="en">Tab C</text>
+          <text x="94" y="50" lang="zh-Hant">分頁 A</text><text x="94" y="130" lang="zh-Hant">分頁 B</text><text x="94" y="210" lang="zh-Hant">分頁 C</text>
+        </g>
+        <g text-anchor="middle">
+          <text class="b" x="520" y="84" style="font-size:18px">gateway</text><text x="520" y="174">:8080</text>
+          <text class="b" x="880" y="84" style="font-size:18px">quote-source</text><text x="880" y="174">:8081</text>
+          <text class="b" x="215" y="106" style="font-size:16px;fill:var(--c2s)">client to server</text>
+          <text x="215" y="154" lang="en">JavaScript reconnects</text><text x="215" y="154" lang="zh-Hant">由 JavaScript 重連</text>
+          <text class="b" x="700" y="106" style="font-size:16px;fill:var(--s2s)">server to server</text>
+          <text x="700" y="154" lang="en">Java reconnects</text><text x="700" y="154" lang="zh-Hant">由 Java 重連</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption lang="en">The target design. The gateway is a server to the browsers and a client to the quote source, so one flow covers both cases.</figcaption>
+    <figcaption lang="zh-Hant">目標架構。gateway 對瀏覽器是 server，對 quote-source 是 client，一條資料流就涵蓋兩種情況。</figcaption>
+  </figure>
+
+  <p class="note" lang="en"><strong>What exists today:</strong> stage 1, the handshake and echo endpoint. Everything marked “sketch” belongs to a later stage. The Java sketches compile against Spring Framework 7.1.1 but have not been run.</p>
+  <p class="note" lang="zh-Hant"><strong>目前進度：</strong>只有階段 1（握手與 echo）已寫進專案。標示「草稿」的程式碼屬於後面的階段，Java 草稿已對 Spring Framework 7.1.1 編譯通過，但還沒有執行過。</p>
+</header>
+
+<div class="page">
+<nav aria-label="Sections">
+  <a href="#handshake"><span lang="en">Handshake</span><span lang="zh-Hant">握手</span></a>
+  <a href="#frames"><span lang="en">Frames</span><span lang="zh-Hant">Frame</span></a>
+  <a href="#closing"><span lang="en">Closing</span><span lang="zh-Hant">關閉連線</span></a>
+  <a href="#compare"><span lang="en">The two connections</span><span lang="zh-Hant">兩種連線的差異</span></a>
+  <a href="#stage1"><span lang="en">Stage 1 code</span><span lang="zh-Hant">階段 1 程式碼</span></a>
+  <a href="#sending"><span lang="en">Sending to many</span><span lang="zh-Hant">推送給多個 client</span></a>
+  <a href="#heartbeat">Heartbeat</a>
+  <a href="#reconnect"><span lang="en">Reconnect</span><span lang="zh-Hant">重連</span></a>
+  <a href="#stomp">STOMP</a>
+  <a href="#run"><span lang="en">Run it, break it</span><span lang="zh-Hant">執行與故障實驗</span></a>
+  <a href="#roadmap"><span lang="en">Roadmap</span><span lang="zh-Hant">階段規劃</span></a>
+  <a href="#sources"><span lang="en">Sources</span><span lang="zh-Hant">資料來源</span></a>
+</nav>
+
+<main>
+
+<section id="handshake">
+  <h2><span lang="en">The handshake is one HTTP request</span><span lang="zh-Hant">握手就是一次 HTTP 請求</span></h2>
+  <p lang="en">The client sends an ordinary <code>GET</code> and asks to upgrade. After the server answers <code>101</code>, the same TCP connection stops speaking HTTP and carries WebSocket frames in both directions.</p>
+  <p lang="zh-Hant">Client 送出一般的 <code>GET</code> 並要求升級。Server 回 <code>101</code> 之後，同一條 TCP 連線不再講 HTTP，改為雙向傳送 WebSocket frame。</p>
+
+  <figure>
+    <div class="wide">
+      <svg viewBox="0 0 760 330" role="img" aria-label="Sequence: GET with Upgrade, 101 response, text frames both ways, then a close frame from each side.">
+        <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+        <g stroke="currentColor" fill="none"><rect x="80" y="10" width="140" height="34" rx="6"/><rect x="540" y="10" width="140" height="34" rx="6"/><path d="M150 44V322M610 44V322" stroke-dasharray="3 4" opacity=".6"/></g>
+        <rect x="150" y="146" width="460" height="28" fill="var(--soft)"/>
+        <g stroke="currentColor" stroke-width="1.6" marker-end="url(#a)"><path d="M150 88H608"/><path d="M610 128H152"/><path d="M150 208H608"/><path d="M610 240H152"/><path d="M150 278H608"/><path d="M610 310H152"/></g>
+        <g text-anchor="middle">
+          <text class="b" x="150" y="32">Client</text><text class="b" x="610" y="32">Server</text>
+          <text x="380" y="80">GET /ws/echo, Upgrade: websocket</text>
+          <text x="380" y="120">101 Switching Protocols</text>
+          <text x="380" y="165" lang="en">Same TCP connection, no more HTTP</text><text x="380" y="165" lang="zh-Hant">同一條 TCP 連線，不再是 HTTP</text>
+          <text x="380" y="200">text frame: hello</text><text x="380" y="232">text frame: echo: hello</text>
+          <text x="380" y="270">close frame: 1000</text><text x="380" y="302">close frame: 1000</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption lang="en">A complete, clean connection: upgrade, messages, then a close frame from each side.</figcaption>
+    <figcaption lang="zh-Hant">一條完整且正常結束的連線：升級、收送訊息、雙方互送 close frame。</figcaption>
+  </figure>
+
+<pre><code>GET /ws/echo HTTP/1.1
+Host: localhost:8080
+Connection: Upgrade
+Upgrade: websocket
+Sec-WebSocket-Version: 13
+Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+
+HTTP/1.1 101
+Upgrade: websocket
+Connection: upgrade
+Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=</code></pre>
+
+  <h3><span lang="en">What the headers prove, and what they don't</span><span lang="zh-Hant">這些 header 能證明什麼、不能證明什麼</span></h3>
+  <ul lang="en">
+    <li><code>Sec-WebSocket-Accept</code> is <code>base64(sha1(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))</code>. It proves the server understood the WebSocket request. It is not authentication.</li>
+    <li>Browsers add an <code>Origin</code> header. With no allowed origins configured, Spring accepts same-origin requests and answers <code>403</code> to the rest.</li>
+    <li>A request with no <code>Origin</code>, such as one from curl or a Java client, passes that check. It protects a browser user from hostile pages. It does not keep scripts out.</li>
+    <li>The browser constructor takes only a URL and subprotocols, so JavaScript cannot send an <code>Authorization</code> header. Use a cookie, or a short-lived ticket in the URL.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><code>Sec-WebSocket-Accept</code> 是 <code>base64(sha1(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))</code>。它只證明 server 看得懂 WebSocket 請求，不是認證。</li>
+    <li>瀏覽器會自動帶 <code>Origin</code>。沒有設定允許的 origin 時，Spring 只接受同源請求，其他一律回 <code>403</code>。</li>
+    <li>沒帶 <code>Origin</code> 的請求（例如 curl 或 Java client）會通過這項檢查。它保護的是瀏覽器使用者不被惡意網頁利用，擋不住腳本。</li>
+    <li>瀏覽器的 constructor 只收 URL 和 subprotocol，所以 JavaScript 不能送 <code>Authorization</code> header。要改用 cookie，或在 URL 帶短效 ticket。</li>
+  </ul>
+</section>
+
+<section id="frames">
+  <h2><span lang="en">After the upgrade, everything is a frame</span><span lang="zh-Hant">升級之後，傳的都是 frame</span></h2>
+  <figure>
+    <div class="wide"><div class="frame">
+      <div><b>FIN</b>1 bit</div><div><b>RSV</b>3 bits</div><div><b>opcode</b>4 bits</div><div><b>MASK</b>1 bit</div><div><b>length</b>7, 7+16, 7+64 bits</div><div><b>masking key</b>0 / 32 bits</div><div><b>payload</b><span lang="en">your data</span><span lang="zh-Hant">你的資料</span></div>
+    </div></div>
+    <figcaption lang="en">The header is 2 to 14 bytes, against a full set of HTTP headers for every poll.</figcaption>
+    <figcaption lang="zh-Hant">Header 只有 2 到 14 bytes；用 HTTP polling 的話，每次都要帶一整組 header。</figcaption>
+  </figure>
+  <div class="wide"><table>
+    <thead><tr><th>opcode</th><th><span lang="en">Type</span><span lang="zh-Hant">類型</span></th><th><span lang="en">Where you meet it</span><span lang="zh-Hant">會在哪裡遇到</span></th></tr></thead>
+    <tbody>
+      <tr><td><code>0x0</code></td><td>continuation</td><td><span lang="en">Later parts of a split message; Spring reassembles them by default</span><span lang="zh-Hant">被拆開的訊息後半段，Spring 預設會組回來</span></td></tr>
+      <tr><td><code>0x1</code></td><td>text</td><td><code>handleTextMessage</code></td></tr>
+      <tr><td><code>0x2</code></td><td>binary</td><td><span lang="en"><code>TextWebSocketHandler</code> refuses it and closes with 1003</span><span lang="zh-Hant"><code>TextWebSocketHandler</code> 會拒收並以 1003 關閉</span></td></tr>
+      <tr><td><code>0x8</code></td><td>close</td><td><code>afterConnectionClosed</code></td></tr>
+      <tr><td><code>0x9</code></td><td>ping</td><td><span lang="en">Sent with <code>new PingMessage()</code></span><span lang="zh-Hant">用 <code>new PingMessage()</code> 送出</span></td></tr>
+      <tr><td><code>0xA</code></td><td>pong</td><td><code>handlePongMessage</code></td></tr>
+    </tbody>
+  </table></div>
+  <p lang="en">A client must mask every frame and a server must never mask. Masking is not encryption: it stops a hostile script from choosing the exact bytes on the wire and confusing old proxies. For confidentiality you need <code>wss</code>.</p>
+  <p lang="zh-Hant">Client 送出的每個 frame 都必須 mask，server 則一律不能 mask。Mask 不是加密，它的用途是不讓惡意腳本控制線上的實際 bytes 去混淆舊 proxy。要保密就得用 <code>wss</code>。</p>
+</section>
+
+<section id="closing">
+  <h2><span lang="en">The close code decides whether to reconnect</span><span lang="zh-Hant">Close code 決定要不要重連</span></h2>
+  <p lang="en">A clean close is also a handshake: one side sends a close frame, the other answers. If no close frame arrives, the local side reports <code>1006</code>. That code never travels on the network.</p>
+  <p lang="zh-Hant">正常關閉也是一次握手：一方送 close frame，另一方回覆。沒收到 close frame 時，本地端會自己回報 <code>1006</code>，這個代碼從不出現在網路上。</p>
+  <div class="wide"><table>
+    <thead><tr><th>code</th><th><span lang="en">Meaning</span><span lang="zh-Hant">意義</span></th><th><span lang="en">Reconnect? (this project's policy)</span><span lang="zh-Hant">要重連嗎？（本專案的策略）</span></th></tr></thead>
+    <tbody>
+      <tr><td><code>1000</code></td><td><span lang="en">Finished normally</span><span lang="zh-Hant">正常結束</span></td><td><span lang="en">No</span><span lang="zh-Hant">不要</span></td></tr>
+      <tr><td><code>1001</code></td><td><span lang="en">Going away: server shutdown or page left</span><span lang="zh-Hant">離開：server 關機或使用者離開頁面</span></td><td><span lang="en">Yes, with backoff</span><span lang="zh-Hant">要，搭配 backoff</span></td></tr>
+      <tr><td><code>1002</code> <code>1003</code> <code>1007</code></td><td><span lang="en">Protocol error, unsupported type, bad data</span><span lang="zh-Hant">協定錯誤、不支援的類型、資料格式錯誤</span></td><td><span lang="en">No. It is a bug and will repeat</span><span lang="zh-Hant">不要，這是 bug，重連只會重演</span></td></tr>
+      <tr><td><code>1006</code></td><td><span lang="en">Connection lost with no close frame</span><span lang="zh-Hant">連線中斷，沒收到 close frame</span></td><td><span lang="en">Yes, with backoff</span><span lang="zh-Hant">要，搭配 backoff</span></td></tr>
+      <tr><td><code>1008</code></td><td><span lang="en">Policy violation, often used for failed authentication</span><span lang="zh-Hant">違反政策，常用於認證失敗</span></td><td><span lang="en">Only after getting new credentials</span><span lang="zh-Hant">取得新憑證後才重連</span></td></tr>
+      <tr><td><code>1009</code></td><td><span lang="en">Message too big</span><span lang="zh-Hant">訊息太大</span></td><td><span lang="en">No</span><span lang="zh-Hant">不要</span></td></tr>
+      <tr><td><code>1011</code></td><td><span lang="en">Server error. Spring sends it when your handler throws</span><span lang="zh-Hant">Server 錯誤，handler 丟出例外時 Spring 會送這個</span></td><td><span lang="en">Yes, with backoff</span><span lang="zh-Hant">要，搭配 backoff</span></td></tr>
+      <tr><td><code>4500</code></td><td><span lang="en">Spring's own <code>SESSION_NOT_RELIABLE</code></span><span lang="zh-Hant">Spring 自訂的 <code>SESSION_NOT_RELIABLE</code></span></td><td><span lang="en">Yes, with backoff</span><span lang="zh-Hant">要，搭配 backoff</span></td></tr>
+    </tbody>
+  </table></div>
+  <p lang="en">From JavaScript, <code>close()</code> accepts only <code>1000</code> or <code>3000</code> to <code>4999</code>, and a reason of at most 123 bytes in UTF-8.</p>
+  <p lang="zh-Hant">在 JavaScript 呼叫 <code>close()</code> 時，代碼只能是 <code>1000</code> 或 <code>3000</code> 到 <code>4999</code>，reason 以 UTF-8 計最多 123 bytes。</p>
+</section>
+
+<section id="compare">
+  <h2><span lang="en">Same protocol, different engineering</span><span lang="zh-Hant">協定相同，工程問題不同</span></h2>
+  <div class="wide"><table>
+    <thead><tr><th></th><th class="c2s">client to server</th><th class="s2s">server to server</th></tr></thead>
+    <tbody>
+      <tr><td><span lang="en">Connections</span><span lang="zh-Hant">連線數</span></td><td><span lang="en">Many, short-lived</span><span lang="zh-Hant">多、短命</span></td><td><span lang="en">Few, long-lived</span><span lang="zh-Hant">少、長命</span></td></tr>
+      <tr><td><span lang="en">Who reconnects</span><span lang="zh-Hant">誰負責重連</span></td><td><span lang="en">JavaScript in the page</span><span lang="zh-Hant">頁面上的 JavaScript</span></td><td><span lang="en">Your Java code</span><span lang="zh-Hant">你的 Java 程式</span></td></tr>
+      <tr><td>Ping</td><td><span lang="en">Only the server can start one. The browser answers with a pong by itself</span><span lang="zh-Hant">只有 server 能主動送，瀏覽器會自動回 Pong</span></td><td><span lang="en">Either side can send one</span><span lang="zh-Hant">兩端都能送</span></td></tr>
+      <tr><td><span lang="en">Detecting a dead peer</span><span lang="zh-Hant">偵測對方失聯</span></td><td><span lang="en">Server: missing pong. Page: no message for a while</span><span lang="zh-Hant">Server 看 Pong 逾時；頁面看多久沒收到訊息</span></td><td><span lang="en">Missing pong on both sides</span><span lang="zh-Hant">兩端都看 Pong 逾時</span></td></tr>
+      <tr><td><span lang="en">Authentication</span><span lang="zh-Hant">認證</span></td><td><span lang="en">Cookie or ticket</span><span lang="zh-Hant">Cookie 或 ticket</span></td><td><span lang="en"><code>Authorization</code> header or mTLS</span><span lang="zh-Hant"><code>Authorization</code> header 或 mTLS</span></td></tr>
+      <tr><td><span lang="en">Main risk</span><span lang="zh-Hant">主要風險</span></td><td><span lang="en">One slow client holds up the others</span><span lang="zh-Hant">一個慢 client 拖住其他人</span></td><td><span lang="en">One lost connection starves every browser behind it</span><span lang="zh-Hant">斷一條線，後面所有瀏覽器都沒資料</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="stage1">
+  <h2><span lang="en">Stage 1: an echo endpoint</span><span lang="zh-Hant">階段 1：echo endpoint</span></h2>
+  <p lang="en">One dependency, <code>spring-boot-starter-websocket</code>, brings Spring MVC, embedded Tomcat and the WebSocket support. The starter for tests is <code>spring-boot-starter-websocket-test</code>.</p>
+  <p lang="zh-Hant">只需要 <code>spring-boot-starter-websocket</code>，它已包含 Spring MVC、內嵌 Tomcat 和 WebSocket 支援。測試用的是 <code>spring-boot-starter-websocket-test</code>。</p>
+
+  <p class="tag"><code>echo/EchoWebSocketConfig.java</code></p>
+<pre><code>@Configuration
+@EnableWebSocket
+public class EchoWebSocketConfig implements WebSocketConfigurer {
+
+  @Override
+  public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
+    registry.addHandler(new EchoWebSocketHandler(), "/ws/echo");
+  }
+
+}</code></pre>
+
+  <p class="tag"><code>echo/EchoWebSocketHandler.java</code> <span lang="en">(excerpt)</span><span lang="zh-Hant">（節錄）</span></p>
+<pre><code>@Override
+protected void handleTextMessage(WebSocketSession session, TextMessage message) throws IOException {
+  log.info("received: id: {}, payload: {}", session.getId(), message.getPayload());
+  session.sendMessage(new TextMessage("echo: " + message.getPayload()));
+}</code></pre>
+
+  <ul lang="en">
+    <li><strong>One handler serves every connection.</strong> Never keep per-connection state in a field. Use <code>session.getAttributes()</code>, or a map keyed by session ID.</li>
+    <li><strong>An exception closes the connection.</strong> Spring wraps your handler, logs what escapes from a callback and closes with <code>1011</code>.</li>
+    <li><strong>The page is static.</strong> <code>static/index.html</code> comes from the same origin, so no origin setup is needed. Thymeleaf would add nothing, because every value arrives over the socket.</li>
+    <li><strong>The test opens a real connection.</strong> <code>EchoWebSocketTest</code> starts Tomcat on a random port and connects with <code>StandardWebSocketClient</code>, the same client that stage 5 builds on.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><strong>一個 handler 服務所有連線。</strong>不要用 field 存單一連線的狀態，要放在 <code>session.getAttributes()</code>，或用 session ID 當 key 的 map。</li>
+    <li><strong>丟出例外就會斷線。</strong>Spring 會包住你的 handler，記錄 callback 漏出的例外，並以 <code>1011</code> 關閉連線。</li>
+    <li><strong>頁面是靜態檔。</strong><code>static/index.html</code> 是同源，不用設定 origin。資料全從 socket 進來，用 Thymeleaf 沒有好處。</li>
+    <li><strong>測試會真的連線。</strong><code>EchoWebSocketTest</code> 在隨機 port 啟動 Tomcat，用 <code>StandardWebSocketClient</code> 連上，階段 5 也是用這個 client。</li>
+  </ul>
+</section>
+
+<section id="sending">
+  <h2><span lang="en">Sending to many clients is a concurrency problem</span><span lang="zh-Hant">推送給多個 client 是並發問題</span></h2>
+  <p lang="en">Stage 2 pushes quotes to every open session. Two facts shape the design.</p>
+  <p lang="zh-Hant">階段 2 要把報價推給所有連線中的 session，設計取決於兩件事。</p>
+  <h3><span lang="en">A session does not allow concurrent sends</span><span lang="zh-Hant">同一個 session 不能同時送</span></h3>
+  <p lang="en">Quotes and pings come from different threads. Wrap each session once, when it connects, and send only through the wrapper:</p>
+  <p lang="zh-Hant">報價和 Ping 來自不同 thread。連線建立時就把 session 包一次，之後只透過包裝後的物件送：</p>
+  <p class="tag"><span lang="en">Sketch: 5 seconds per send, 64 KB buffer</span><span lang="zh-Hant">草稿：單次送出上限 5 秒，buffer 64 KB</span></p>
+<pre><code>WebSocketSession safe = new ConcurrentWebSocketSessionDecorator(session, 5_000, 64 * 1024);</code></pre>
+  <h3><span lang="en">A send can block</span><span lang="zh-Hant">送出可能會卡住</span></h3>
+  <ul lang="en">
+    <li>When a client stops reading, the TCP buffers fill up and <code>sendMessage</code> waits. Tomcat's default limit is 20 seconds.</li>
+    <li>The wrapper does not remove that wait. The thread that is sending still blocks; other threads add to the buffer and check the limits. With a single broadcasting thread, one slow client delays everyone and no limit is ever checked.</li>
+    <li>So each session needs its own sending task. Virtual threads make that cheap.</li>
+    <li>Over the limit, the default strategy throws <code>SessionLimitExceededException</code>. Outside a handler callback nobody catches it for you: catch it and close the session. The alternative, <code>DROP</code>, discards the oldest messages, which suits data where only the latest value matters.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li>Client 不再讀取時，TCP buffer 會滿，<code>sendMessage</code> 就會等待。Tomcat 預設最久等 20 秒。</li>
+    <li>包裝後仍然會等。正在送的 thread 一樣會卡住，由其他 thread 把訊息放進 buffer 並檢查上限。如果只有一條 thread 負責廣播，一個慢 client 就會拖住所有人，而且上限永遠不會被檢查。</li>
+    <li>所以每個 session 要有自己的送出任務，用 virtual thread 的成本很低。</li>
+    <li>超過上限時，預設策略會丟出 <code>SessionLimitExceededException</code>。在 handler callback 以外沒有人會幫你接，要自己 catch 並關閉 session。另一個策略 <code>DROP</code> 會丟掉最舊的訊息，適合只在乎最新值的資料。</li>
+  </ul>
+</section>
+
+<section id="heartbeat">
+  <h2><span lang="en">Heartbeat finds connections that died silently</span><span lang="zh-Hant">Heartbeat 用來找出無聲斷掉的連線</span></h2>
+  <p lang="en">When a process is killed, the operating system closes its TCP connection and the peer knows at once. When a process freezes, a cable is pulled or a NAT entry expires, nothing is sent. Both sides still see an open connection. Only a missing answer reveals it.</p>
+  <p lang="zh-Hant">Process 被殺掉時，作業系統會關閉 TCP，對方馬上知道。但 process 凍結、網路線被拔掉或 NAT 紀錄過期時，線上什麼都不會出現，兩端看到的連線都還開著，只有「等不到回應」能揭露問題。</p>
+  <p lang="en">It also keeps idle connections open through proxies. Nginx, for one, closes a proxied connection after 60 seconds without data from the server by default.</p>
+  <p lang="zh-Hant">它也能避免閒置連線被 proxy 切斷。例如 Nginx 預設在 60 秒沒收到後端資料時關閉連線。</p>
+
+  <figure>
+    <div class="wide">
+      <svg viewBox="0 0 760 236" role="img" aria-label="Pings every 10 seconds. The client freezes at 12 seconds; the server closes the connection at 40 seconds.">
+        <g stroke="currentColor" stroke-width="2"><path d="M70 80H730"/><path d="M70 170H262"/><path d="M262 170H730" stroke-dasharray="4 6" opacity=".5"/></g>
+        <g stroke="var(--c2s)" stroke-width="2" color="var(--c2s)" marker-end="url(#h)"><path d="M70 80V166"/><path d="M230 80V166"/><path d="M390 80V166"/><path d="M550 80V166"/></g>
+        <g stroke="currentColor" stroke-width="2" marker-end="url(#a)"><path d="M82 170V84"/><path d="M242 170V84"/></g>
+        <defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--c2s)"/></marker></defs>
+        <path d="M242 62V52H642V62" fill="none" stroke="var(--s2s)" stroke-width="2"/>
+        <circle cx="262" cy="170" r="6" fill="var(--s2s)"/><path d="M702 72l16 16m0-16l-16 16" stroke="var(--s2s)" stroke-width="4"/>
+        <g text-anchor="middle">
+          <text x="442" y="44" lang="en">25 s allowed without a pong</text><text x="442" y="44" lang="zh-Hant">最多容許 25 秒沒有 Pong</text>
+          <text x="40" y="84">Server</text><text x="40" y="174">Client</text>
+          <text x="46" y="128">ping</text><text x="104" y="128">pong</text><text x="206" y="128">ping</text><text x="264" y="128">pong</text><text x="366" y="128">ping</text><text x="526" y="128">ping</text>
+          <text x="300" y="194" lang="en">frozen at 12 s</text><text x="300" y="194" lang="zh-Hant">第 12 秒凍結</text>
+          <text x="700" y="110" lang="en">close</text><text x="700" y="110" lang="zh-Hant">關閉</text>
+          <text x="70" y="226">0 s</text><text x="230" y="226">10 s</text><text x="390" y="226">20 s</text><text x="550" y="226">30 s</text><text x="710" y="226">40 s</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption lang="en">Ping every 10 seconds, give up after 25 seconds without a pong. The check runs on the 10-second tick, so detection takes 20 to 30 seconds; here it takes 28.</figcaption>
+    <figcaption lang="zh-Hant">每 10 秒送一次 Ping，25 秒沒收到 Pong 就放棄。檢查跟著 10 秒的週期執行，所以偵測需要 20 到 30 秒，圖中是 28 秒。</figcaption>
+  </figure>
+
+  <h3><span lang="en">Server side: ping and pong frames</span><span lang="zh-Hant">Server 端：Ping / Pong frame</span></h3>
+  <p class="tag"><span lang="en">Sketch</span><span lang="zh-Hant">草稿</span></p>
+<pre><code>private record Peer(WebSocketSession session, long lastPongNanos) {}
+
+private final Map&lt;String, Peer&gt; peers = new ConcurrentHashMap&lt;&gt;();
+
+// called every 10 seconds by a TaskScheduler
+void tick() {
+  peers.forEach((id, peer) -&gt; {
+    try {
+      if (System.nanoTime() - peer.lastPongNanos() &gt; PONG_TIMEOUT_NANOS) {
+        peers.remove(id);
+        peer.session().close(CloseStatus.SESSION_NOT_RELIABLE);
+      } else {
+        peer.session().sendMessage(new PingMessage());
+      }
+    } catch (IOException e) {
+      peers.remove(id);
+    }
+  });
+}</code></pre>
+  <ul lang="en">
+    <li>Key the map by session ID. Callbacks receive the raw session, not your wrapper.</li>
+    <li>Measure with <code>nanoTime()</code>, so a clock change cannot disconnect everyone.</li>
+    <li>Remove the session before closing it. The peer is not answering, so closing may take time.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li>Map 用 session ID 當 key，因為 callback 拿到的是原始 session，不是包裝後的物件。</li>
+    <li>用 <code>nanoTime()</code> 計時，系統時間被調整時才不會把所有人踢下線。</li>
+    <li>先從 map 移除再關閉。對方已經沒有回應，關閉動作可能要花時間。</li>
+  </ul>
+
+  <h3><span lang="en">Browser side: an application message</span><span lang="zh-Hant">瀏覽器端：應用層訊息</span></h3>
+  <p lang="en">Browsers answer pings on their own, but give JavaScript no way to send or see them. So the server also sends a small <code>{"type":"heartbeat"}</code> message, and the page checks how long ago the last message of any kind arrived. Compare elapsed time instead of counting ticks, because browsers slow down timers in background tabs.</p>
+  <p lang="zh-Hant">瀏覽器會自動回覆 Ping，但 JavaScript 既不能送也看不到。所以 server 另外送一則 <code>{"type":"heartbeat"}</code>，由頁面檢查距離上次收到任何訊息過了多久。要比較經過的時間，不要數 timer 次數，因為瀏覽器會放慢背景分頁的 timer。</p>
+</section>
+
+<section id="reconnect">
+  <h2><span lang="en">Reconnecting is a small state machine</span><span lang="zh-Hant">重連是一個小型狀態機</span></h2>
+  <figure>
+    <div class="wide">
+      <svg viewBox="0 0 780 280" role="img" aria-label="States: connecting, connected, backoff and stopped, with the events that move between them.">
+        <g fill="var(--soft)" stroke="currentColor" stroke-width="1.6"><rect x="40" y="30" width="170" height="56" rx="8"/><rect x="550" y="30" width="170" height="56" rx="8"/><rect x="295" y="190" width="170" height="56" rx="8"/><rect x="550" y="190" width="170" height="56" rx="8"/></g>
+        <g fill="none" stroke="currentColor" stroke-width="1.6" marker-end="url(#a)"><path d="M210 58H547"/><path d="M590 86L442 188"/><path d="M150 86L318 188"/><path d="M295 218H90V89"/><path d="M465 218H547"/><path d="M690 86V187"/></g>
+        <g text-anchor="middle"><text class="b" x="125" y="63">CONNECTING</text><text class="b" x="635" y="63">CONNECTED</text><text class="b" x="380" y="223">BACKOFF</text><text class="b" x="635" y="223">STOPPED</text><text x="380" y="50">101</text></g>
+        <g lang="en"><text x="240" y="130">handshake failed</text><text x="536" y="142">closed or timed out</text><text x="104" y="210">delay elapsed</text><text x="480" y="210">shutdown</text><text x="700" y="142">shutdown</text></g>
+        <g lang="zh-Hant"><text x="240" y="130">握手失敗</text><text x="536" y="142">斷線或逾時</text><text x="104" y="210">等待結束</text><text x="492" y="210">關機</text><text x="700" y="142">關機</text></g>
+      </svg>
+    </div>
+    <figcaption lang="en">Every failure goes through BACKOFF, and only shutdown (or a close code that says “don't”) leads to STOPPED.</figcaption>
+    <figcaption lang="zh-Hant">所有失敗都會先進入 BACKOFF，只有關機（或 close code 表示不該重連）才會進入 STOPPED。</figcaption>
+  </figure>
+
+  <h3><span lang="en">Wait longer each time, by a random amount</span><span lang="zh-Hant">每次等更久，而且加入隨機</span></h3>
+  <p lang="en">If a server restarts and every client returns in the same second, it falls over again. RFC 6455 asks clients to delay the first attempt by a random amount and to back off after that. Here the delay is random between zero and a ceiling that doubles up to 30 seconds:</p>
+  <p lang="zh-Hant">Server 重啟後，如果所有 client 在同一秒回來，它會再倒一次。RFC 6455 要求 client 第一次重連就要隨機延遲，之後逐次拉長。這裡的延遲是 0 到上限之間的隨機值，上限每次加倍，最多 30 秒：</p>
+  <figure><div class="bars" id="bars" role="img" aria-label="Delay ceilings by attempt: 1, 2, 4, 8, 16, then 30 seconds"></div></figure>
+
+  <h3><span lang="en">In Java, you write it yourself</span><span lang="zh-Hant">在 Java 端要自己寫</span></h3>
+  <p lang="en"><code>WebSocketConnectionManager</code> opens one connection when the application starts. If that fails it logs an error, and if the connection drops later it does nothing. The project uses <code>StandardWebSocketClient</code> directly:</p>
+  <p lang="zh-Hant"><code>WebSocketConnectionManager</code> 只在應用程式啟動時連一次。連線失敗只會記錄錯誤，之後斷線也不會處理。所以本專案直接使用 <code>StandardWebSocketClient</code>：</p>
+  <p class="tag"><span lang="en">Sketch</span><span lang="zh-Hant">草稿</span></p>
+<pre><code>void connect() {
+  reconnectPending.set(false);
+  if (stopped) {
+    return;
+  }
+  client.execute(this, null, uri).whenComplete((session, error) -&gt; {
+    if (error != null) {
+      scheduleReconnect();
+    }
+  });
+}
+
+@Override
+public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+  scheduleReconnect();
+}
+
+private void scheduleReconnect() {
+  if (stopped || !reconnectPending.compareAndSet(false, true)) {
+    return;
+  }
+  scheduler.schedule(this::connect, Instant.now().plus(backoff(attempt.getAndIncrement())));
+}
+
+static Duration backoff(int attempt) {
+  long ceiling = Math.min(30_000, 1_000L &lt;&lt; Math.min(attempt, 5));
+  return Duration.ofMillis(ThreadLocalRandom.current().nextLong(ceiling + 1));
+}</code></pre>
+  <ul lang="en">
+    <li><code>reconnectPending</code> stops one failure from scheduling two attempts.</li>
+    <li><code>stopped</code> is set at shutdown, so a deployment does not look like an outage.</li>
+    <li>Reset <code>attempt</code> only once the connection has proved useful, for example after the first message. A server that accepts and drops at once would otherwise be retried at full speed.</li>
+  </ul>
+  <ul lang="zh-Hant">
+    <li><code>reconnectPending</code> 避免一次故障排進兩次重連。</li>
+    <li><code>stopped</code> 在關機時設定，部署才不會被當成故障。</li>
+    <li>確認連線真的可用（例如收到第一則訊息）才把 <code>attempt</code> 歸零。否則遇到「接受後馬上斷線」的 server，就會全速重試。</li>
+  </ul>
+
+  <h3><span lang="en">In the browser</span><span lang="zh-Hant">在瀏覽器端</span></h3>
+  <p class="tag"><span lang="en">Sketch</span><span lang="zh-Hant">草稿</span></p>
+<pre><code id="js-sketch">const NO_RETRY = new Set([1000, 1002, 1003, 1007, 1008, 1009]);
+let socket, lastMessageAt, lastSeq = 0, attempt = 0;
+
+function connect() {
+  const ws = socket = new WebSocket(url);
+  ws.onopen = () =&gt; {
+    lastMessageAt = performance.now();
+    ws.send(JSON.stringify({ type: 'subscribe', lastSeq }));
+  };
+  ws.onmessage = ({ data }) =&gt; {
+    lastMessageAt = performance.now();
+    attempt = 0;
+    const message = JSON.parse(data);
+    if (message.type !== 'quote' || message.seq &lt;= lastSeq) return;
+    lastSeq = message.seq;
+    render(message);
+  };
+  ws.onclose = ({ code }) =&gt; {
+    if (!NO_RETRY.has(code)) scheduleReconnect();
+  };
+}
+
+function scheduleReconnect() {
+  const ceiling = Math.min(30_000, 1_000 * 2 ** attempt++);
+  setTimeout(connect, Math.random() * ceiling);
+}
+
+setInterval(() =&gt; {
+  if (socket.readyState !== WebSocket.OPEN) return;
+  if (performance.now() - lastMessageAt &lt; 25_000) return;
+  socket.onclose = null;
+  socket.close();
+  scheduleReconnect();
+}, 5_000);</code></pre>
+  <p lang="en">On a timeout the page drops <code>onclose</code> and reconnects at once. A frozen server never answers the close frame, so waiting for that event could take a long time.</p>
+  <p lang="zh-Hant">逾時後，頁面會移除 <code>onclose</code> 並直接安排重連。凍結的 server 不會回覆 close frame，等那個事件可能要等很久。</p>
+
+  <h3><span lang="en">A new connection has a gap to fill</span><span lang="zh-Hant">連回來之後還要補資料</span></h3>
+  <p lang="en">WebSocket does not redeliver anything. Each quote carries an increasing <code>seq</code>, the client sends its <code>lastSeq</code> when it subscribes, and the server replays what came after from a short in-memory buffer.</p>
+  <p lang="zh-Hant">WebSocket 不會補送任何訊息。每筆報價都帶遞增的 <code>seq</code>，client 訂閱時附上 <code>lastSeq</code>，server 再從記憶體中的短期 buffer 補送之後的資料。</p>
+  <figure>
+    <div class="wide"><div class="seq">
+      <div><b>101</b><span lang="en">received</span><span lang="zh-Hant">已收到</span></div><div><b>102</b><span lang="en">received</span><span lang="zh-Hant">已收到</span></div><div><b>103</b>lastSeq</div>
+      <div class="miss"><b>104</b><span lang="en">replayed</span><span lang="zh-Hant">補送</span></div><div class="miss"><b>105</b><span lang="en">replayed</span><span lang="zh-Hant">補送</span></div><div class="miss"><b>106</b><span lang="en">replayed</span><span lang="zh-Hant">補送</span></div>
+      <div><b>107</b><span lang="en">live</span><span lang="zh-Hant">即時</span></div>
+    </div></div>
+    <figcaption lang="en">Quotes 104 to 106 were sent while the client was away. If the gap is older than the buffer, the server sends a full snapshot instead.</figcaption>
+    <figcaption lang="zh-Hant">104 到 106 是斷線期間送出的報價。如果缺口超出 buffer 範圍，server 就改送完整 snapshot。</figcaption>
+  </figure>
+  <p lang="en">Replay and live data can overlap, so the client ignores any <code>seq</code> it has already seen.</p>
+  <p lang="zh-Hant">補送和即時資料可能重疊，所以 client 要忽略已經看過的 <code>seq</code>。</p>
+</section>
+
+<section id="stomp">
+  <h2><span lang="en">STOMP: what the framework takes over</span><span lang="zh-Hant">STOMP：框架幫你做了什麼</span></h2>
+  <p lang="en">WebSocket moves messages but gives them no meaning. STOMP adds commands and destinations on top, and Spring adds a broker and annotated handlers. It comes in stage 6, once the hand-written version has shown what it hides.</p>
+  <p lang="zh-Hant">WebSocket 只負責搬運訊息，不定義訊息的意義。STOMP 在上面加了指令和 destination，Spring 再加上 broker 和 annotation 寫法。它排在階段 6，等手寫版讓你看清楚它藏了什麼之後再學。</p>
+  <div class="wide"><table>
+    <thead><tr><th></th><th><code>WebSocketHandler</code></th><th>STOMP</th></tr></thead>
+    <tbody>
+      <tr><td><span lang="en">Message format</span><span lang="zh-Hant">訊息格式</span></td><td><span lang="en">You define it</span><span lang="zh-Hant">自己定義</span></td><td><code>SEND</code>, <code>SUBSCRIBE</code>, <code>MESSAGE</code></td></tr>
+      <tr><td><span lang="en">Broadcast</span><span lang="zh-Hant">廣播</span></td><td><span lang="en">You track sessions</span><span lang="zh-Hant">自己管理 session</span></td><td><span lang="en">The broker tracks subscriptions</span><span lang="zh-Hant">由 broker 管理訂閱</span></td></tr>
+      <tr><td>Heartbeat</td><td><span lang="en">You write it</span><span lang="zh-Hant">自己寫</span></td><td><span lang="en">Built in, but off until you set a <code>TaskScheduler</code></span><span lang="zh-Hant">內建，但要設定 <code>TaskScheduler</code> 才會啟用</span></td></tr>
+      <tr><td><span lang="en">Reconnect (Java client)</span><span lang="zh-Hant">重連（Java client）</span></td><td><span lang="en">You write it</span><span lang="zh-Hant">自己寫</span></td><td><span lang="en">Still you</span><span lang="zh-Hant">還是要自己寫</span></td></tr>
+      <tr><td><span lang="en">Filling gaps</span><span lang="zh-Hant">補資料</span></td><td><span lang="en">You write it</span><span lang="zh-Hant">自己寫</span></td><td><span lang="en">Still you, with the simple broker</span><span lang="zh-Hant">用 simple broker 時還是要自己寫</span></td></tr>
+    </tbody>
+  </table></div>
+  <p lang="en">With a scheduler set, the simple broker defaults to a heartbeat every 10 seconds each way. Client and server each state what they can do and the slower value wins. The server treats a client as gone after three times that interval.</p>
+  <p lang="zh-Hant">設定 scheduler 後，simple broker 預設雙向每 10 秒一次 heartbeat。Client 和 server 各自宣告間隔，取較慢的值。Server 會在超過該間隔 3 倍沒收到時，判定 client 已離線。</p>
+</section>
+
+<section id="run">
+  <h2><span lang="en">Run it, then break it</span><span lang="zh-Hant">先跑起來，再弄壞它</span></h2>
+  <p lang="en">You need JDK 25 installed; Gradle will not download it for this project.</p>
+  <p lang="zh-Hant">本機要先安裝 JDK 25，這個專案的 Gradle 設定不會自動下載。</p>
+<pre><code>./gradlew test
+./gradlew bootRun      # http://localhost:8080</code></pre>
+
+  <h3><span lang="en">See the raw handshake</span><span lang="zh-Hant">看原始的握手</span></h3>
+<pre><code>curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+  http://localhost:8080/ws/echo</code></pre>
+  <p lang="en">Expect <code>101</code> and the accept value shown in the handshake section. Press Ctrl+C to leave. In the browser, open DevTools, Network, and select the socket to watch its frames.</p>
+  <p lang="zh-Hant">應該會看到 <code>101</code>，以及握手章節列出的 accept 值，按 Ctrl+C 離開。瀏覽器可以在 DevTools 的 Network 點選該連線，查看每個 frame。</p>
+
+  <h3><span lang="en">Compare the failures</span><span lang="zh-Hant">比較各種故障</span></h3>
+  <p lang="en">Connect from the page before each one.</p>
+  <p lang="zh-Hant">每次先在頁面上連線，再做下面的操作。</p>
+  <div class="wide"><table>
+    <thead><tr><th><span lang="en">Do this</span><span lang="zh-Hant">操作</span></th><th><span lang="en">Expect</span><span lang="zh-Hant">預期結果</span></th><th><span lang="en">Why</span><span lang="zh-Hant">原因</span></th></tr></thead>
+    <tbody>
+      <tr><td><span lang="en">Press Disconnect (斷線) on the page</span><span lang="zh-Hant">按頁面上的「斷線」</span></td><td><code>1000</code>, <code>wasClean: true</code></td><td><span lang="en">Both sides exchanged close frames</span><span lang="zh-Hant">雙方互送了 close frame</span></td></tr>
+      <tr><td><code>kill -9 &lt;pid&gt;</code></td><td><code>1006</code>, <code>wasClean: false</code></td><td><span lang="en">TCP closed with no close frame</span><span lang="zh-Hant">TCP 關閉，但沒有 close frame</span></td></tr>
+      <tr><td><code>kill -STOP &lt;pid&gt;</code></td><td><span lang="en">Nothing. The page still says OPEN</span><span lang="zh-Hant">沒有任何反應，頁面仍顯示 OPEN</span></td><td><span lang="en">The process is frozen but TCP is alive. Stage 3 exists for this case</span><span lang="zh-Hant">Process 凍結但 TCP 還活著，階段 3 就是為了解決這個</span></td></tr>
+    </tbody>
+  </table></div>
+  <p lang="en">Find the process with <code>lsof -ti tcp:8080 -sTCP:LISTEN</code>, and wake a frozen one with <code>kill -CONT &lt;pid&gt;</code>.</p>
+  <p lang="zh-Hant">用 <code>lsof -ti tcp:8080 -sTCP:LISTEN</code> 查 pid，用 <code>kill -CONT &lt;pid&gt;</code> 讓凍結的 process 恢復。</p>
+</section>
+
+<section id="roadmap">
+  <h2><span lang="en">Seven stages, each with a way to prove it</span><span lang="zh-Hant">七個階段，每個都有驗證方式</span></h2>
+  <div class="wide"><table>
+    <thead><tr><th><span lang="en">Stage</span><span lang="zh-Hant">階段</span></th><th><span lang="en">Builds</span><span lang="zh-Hant">內容</span></th><th><span lang="en">Proved by</span><span lang="zh-Hant">驗證方式</span></th></tr></thead>
+    <tbody>
+      <tr><td><strong>1. <span lang="en">Handshake</span><span lang="zh-Hant">握手</span></strong><br><span lang="en">(code written)</span><span lang="zh-Hant">（程式碼已完成）</span></td><td><span lang="en">Echo endpoint, test page</span><span lang="zh-Hant">Echo endpoint、測試頁</span></td><td><span lang="en">curl shows 101, DevTools shows frames</span><span lang="zh-Hant">curl 看到 101，DevTools 看到 frame</span></td></tr>
+      <tr><td>2. client to server</td><td><span lang="en">Quote push, session registry, slow clients</span><span lang="zh-Hant">推送報價、管理 session、處理慢 client</span></td><td><span lang="en">Several tabs receive; a slow one is dropped without affecting the rest</span><span lang="zh-Hant">多個分頁都收到；慢 client 被踢除且不影響其他人</span></td></tr>
+      <tr><td>3. Heartbeat</td><td><span lang="en">Ping and pong timeout, application heartbeat</span><span lang="zh-Hant">Ping / Pong 逾時、應用層 heartbeat</span></td><td><span lang="en"><code>kill -STOP</code> is noticed in time</span><span lang="zh-Hant"><code>kill -STOP</code> 能在時限內被發現</span></td></tr>
+      <tr><td>4. <span lang="en">Browser reconnect</span><span lang="zh-Hant">瀏覽器重連</span></td><td><span lang="en">Backoff, close-code policy, <code>lastSeq</code></span><span lang="zh-Hant">Backoff、close code 策略、<code>lastSeq</code></span></td><td><span lang="en">Restart the gateway; the page returns by itself</span><span lang="zh-Hant">重啟 gateway，頁面自動連回</span></td></tr>
+      <tr><td>5. server to server</td><td><span lang="en">Second process, Java client, state machine, clean shutdown</span><span lang="zh-Hant">第二個 process、Java client、狀態機、正常關機</span></td><td><span lang="en">Restart or freeze the source; no <code>seq</code> is missing</span><span lang="zh-Hant">重啟或凍結 quote-source，<code>seq</code> 沒有缺漏</span></td></tr>
+      <tr><td>6. STOMP</td><td><span lang="en">Stages 2 and 3 again, with the framework</span><span lang="zh-Hant">用框架重做階段 2、3</span></td><td><span lang="en">The same failure tests</span><span lang="zh-Hant">跑同一組故障測試</span></td></tr>
+      <tr><td>7. <span lang="en">Optional</span><span lang="zh-Hant">選修</span></td><td><span lang="en">Authentication, several gateways with Redis Pub/Sub, Nginx with <code>wss</code></span><span lang="zh-Hant">認證、多台 gateway 搭配 Redis Pub/Sub、Nginx 與 <code>wss</code></span></td><td><span lang="en">Decided per topic</span><span lang="zh-Hant">依主題另訂</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="sources">
+  <h2><span lang="en">Sources</span><span lang="zh-Hant">資料來源</span></h2>
+  <ul>
+    <li><a href="https://www.rfc-editor.org/rfc/rfc6455">RFC 6455</a>: <span lang="en">handshake, frames, masking, close codes, reconnect backoff (7.2.3)</span><span lang="zh-Hant">握手、frame、mask、close code、重連 backoff（7.2.3）</span></li>
+    <li><a href="https://websockets.spec.whatwg.org/">WHATWG WebSockets Standard</a>: <span lang="en">what the browser API can and cannot do</span><span lang="zh-Hant">瀏覽器 API 能做與不能做的事</span></li>
+    <li><a href="https://docs.spring.io/spring-framework/reference/web/websocket.html">Spring Framework: WebSockets</a>, <span lang="en">and the 7.1.1 source of <code>spring-websocket</code> and <code>spring-messaging</code></span><span lang="zh-Hant">以及 <code>spring-websocket</code>、<code>spring-messaging</code> 7.1.1 原始碼</span></li>
+    <li><a href="https://nginx.org/en/docs/http/websocket.html">Nginx: WebSocket proxying</a>: <span lang="en">the 60-second default</span><span lang="zh-Hant">60 秒的預設值</span></li>
+    <li><span lang="en">Tomcat 11.0.30, <code>org.apache.tomcat.websocket.Constants</code>: the 20-second send limit</span><span lang="zh-Hant">Tomcat 11.0.30 的 <code>org.apache.tomcat.websocket.Constants</code>：20 秒的送出上限</span></li>
+  </ul>
+</section>
+
+</main>
+</div>
+
+<script>
+{
+  const root = document.documentElement;
+  const setLang = (lang) => {
+    root.dataset.lang = lang;
+    root.lang = lang === 'zh' ? 'zh-Hant' : 'en';
+    for (const key of ['zh', 'en']) {
+      document.getElementById(`lang-${key}`).setAttribute('aria-pressed', String(key === lang));
+    }
+  };
+  let saved = null;
+  try { saved = localStorage.getItem('guide-lang'); } catch { /* storage is blocked */ }
+  const asked = new URLSearchParams(location.search).get('lang');
+  const known = [asked, saved].find((lang) => lang === 'zh' || lang === 'en');
+  setLang(known ?? (navigator.language.startsWith('zh') ? 'zh' : 'en'));
+  for (const key of ['zh', 'en']) {
+    document.getElementById(`lang-${key}`).addEventListener('click', () => {
+      setLang(key);
+      try { localStorage.setItem('guide-lang', key); } catch { /* storage is blocked */ }
+    });
+  }
+
+  document.getElementById('bars').innerHTML = [1, 2, 4, 8, 16, 30].map((ceiling, i) =>
+    `<span><span lang="en">Attempt ${i + 1}${i === 5 ? '+' : ''}</span><span lang="zh-Hant">第 ${i + 1} 次${i === 5 ? '起' : ''}</span></span>`
+    + `<i style="width:${ceiling / 30 * 100}%"></i><span>0–${ceiling} s</span>`).join('');
+}
+</script>
+</body>
+</html>

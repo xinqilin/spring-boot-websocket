@@ -1,0 +1,68 @@
+# spring-boot-websocket
+
+[English](README.md) | 繁體中文
+
+在 Spring Boot 上練習 WebSocket 的專案，分階段涵蓋 client to server、server to server、heartbeat 與重連。
+
+```
+瀏覽器 ──ws──> gateway :8080 ──ws──> quote-source :8081
+      client to server        server to server
+```
+
+目前只有 echo endpoint，上圖的兩個角色是階段 5 的目標。
+
+## 說明文件
+
+[docs/websocket-guide.html](docs/websocket-guide.html) 用圖解說明協定原理、Spring 實作和各種故障情境。GitHub 只會顯示原始碼，請在本機開啟：
+
+```bash
+open docs/websocket-guide.html
+```
+
+右上角可以切換繁體中文和英文。
+
+## 環境需求
+
+- JDK 25。專案沒有設定 toolchain resolver，Gradle 不會自動下載。
+
+Spring Boot 4.2.1 和 Gradle 9.9.4 由 build 設定帶入。
+
+## 執行
+
+```bash
+./gradlew bootRun
+```
+
+開啟 <http://localhost:8080>，連線後送出訊息。想看原始的握手，可以執行下面的指令，應該會回 `101`：
+
+```bash
+curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+  http://localhost:8080/ws/echo
+```
+
+## 測試
+
+```bash
+./gradlew test
+./gradlew test --tests 'com.bill.websocket.echo.EchoWebSocketTest'
+```
+
+## 階段規劃
+
+- [x] 1. 握手與 echo
+- [ ] 2. Client to server：推送、管理 session、處理慢 client
+- [ ] 3. Heartbeat：Ping / Pong 逾時與應用層 heartbeat
+- [ ] 4. 瀏覽器重連：backoff、close code、用 `lastSeq` 補資料
+- [ ] 5. Server to server：Java client、重連狀態機、正常關機
+- [ ] 6. 用 STOMP 重做同樣功能，比較差異
+- [ ] 7. 選修：認證、多台 gateway、Nginx 與 `wss`
+
+## 專案結構
+
+| 路徑 | 內容 |
+|---|---|
+| `src/main/java/com/bill/websocket/echo` | 階段 1 的 handler 與設定 |
+| `src/main/resources/static/index.html` | 測試頁，原生 JavaScript |
+| `src/test/java/com/bill/websocket/echo` | 透過真實連線執行的整合測試 |
+| `docs` | 說明文件 |
